@@ -73,7 +73,7 @@ not turn either into something narrower or wider.
 - **Per-provider sync actions and writers.** MAL's seasonal crawl, SIMKL's delta
   and AniList's GraphQL batch are different operations (docs/DECISIONS.md); only
   enablement and reporting are uniform.
-- **`useSeiyuuFavorites` / `useCharacterFavorites`.** Similar today but already
+- **`usePersonFavorites` / `useCharacterFavorites`.** Similar today but already
   diverging (no `pending` on characters, refresh-after-success there). Merging
   costs more than it saves at ~55 lines each.
 - **`compareByAirDate` (franchiseOrder) into `leanRow.byAirDate`.** Same intent,

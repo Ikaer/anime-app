@@ -71,7 +71,7 @@ export default function AnimePage() {
       if (filters.discrepanciesOnly) params.set('discrepancies', 'true');
 
       // A favourite seiyuu in a MAIN role
-      if (filters.favSeiyuuOnly) params.set('favSeiyuu', 'true');
+      if (filters.favPeopleOnly) params.set('favPeople', 'true');
 
       // Unrated only (completed but not yet scored)
       if (filters.unratedOnly) params.set('unrated', 'true');
@@ -146,8 +146,8 @@ export default function AnimePage() {
     updateFilters({ discrepanciesOnly });
   };
 
-  const handleFavSeiyuuOnlyChange = (favSeiyuuOnly: boolean) => {
-    updateFilters({ favSeiyuuOnly });
+  const handleFavPeopleOnlyChange = (favPeopleOnly: boolean) => {
+    updateFilters({ favPeopleOnly });
   };
 
   const handleMinScoreChange = (minScore: number | null) => {
@@ -210,8 +210,8 @@ export default function AnimePage() {
       onHiddenOnlyChange={handleHiddenOnlyChange}
       discrepanciesOnly={filters.discrepanciesOnly}
       onDiscrepanciesOnlyChange={handleDiscrepanciesOnlyChange}
-      favSeiyuuOnly={filters.favSeiyuuOnly}
-      onFavSeiyuuOnlyChange={handleFavSeiyuuOnlyChange}
+      favPeopleOnly={filters.favPeopleOnly}
+      onFavPeopleOnlyChange={handleFavPeopleOnlyChange}
       minScore={filters.minScore}
       onMinScoreChange={handleMinScoreChange}
       maxScore={filters.maxScore}

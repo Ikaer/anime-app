@@ -36,8 +36,8 @@ interface AnimeSidebarProps {
   onHiddenOnlyChange: (v: boolean) => void;
   discrepanciesOnly: boolean;
   onDiscrepanciesOnlyChange: (v: boolean) => void;
-  favSeiyuuOnly: boolean;
-  onFavSeiyuuOnlyChange: (v: boolean) => void;
+  favPeopleOnly: boolean;
+  onFavPeopleOnlyChange: (v: boolean) => void;
   minScore: number | null;
   onMinScoreChange: (v: number | null) => void;
   maxScore: number | null;
@@ -58,7 +58,7 @@ const AnimeSidebar: React.FC<AnimeSidebarProps> = ({
   tags, onTagsChange,
   hiddenOnly, onHiddenOnlyChange,
   discrepanciesOnly, onDiscrepanciesOnlyChange,
-  favSeiyuuOnly, onFavSeiyuuOnlyChange,
+  favPeopleOnly, onFavPeopleOnlyChange,
   minScore, onMinScoreChange,
   maxScore, onMaxScoreChange,
   sidebarExpanded, onSidebarExpandedChange,
@@ -106,8 +106,8 @@ const AnimeSidebar: React.FC<AnimeSidebarProps> = ({
           onHiddenOnlyChange={onHiddenOnlyChange}
           discrepanciesOnly={discrepanciesOnly}
           onDiscrepanciesOnlyChange={onDiscrepanciesOnlyChange}
-          favSeiyuuOnly={favSeiyuuOnly}
-          onFavSeiyuuOnlyChange={onFavSeiyuuOnlyChange}
+          favPeopleOnly={favPeopleOnly}
+          onFavPeopleOnlyChange={onFavPeopleOnlyChange}
           minScore={minScore}
           onMinScoreChange={onMinScoreChange}
           maxScore={maxScore}

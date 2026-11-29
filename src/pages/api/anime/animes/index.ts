@@ -5,8 +5,8 @@ import { getTitleLanguage } from '@/lib/config/settings';
 import { applyNarrowingFilters, getStatusFilterKey, getEffectiveScore, sortAnimeRecords } from '@/lib/domain/animeUtils';
 import { buildAffinityIndex, buildAnticipationIndex, type AffinityIndex } from '@/lib/reco/affinity';
 import { getIgnoredIdSet } from '@/lib/reco/ignored';
-import { getFavSeiyuuIndex } from '@/lib/reco/seiyuuFavorites';
-import { hasMainFavSeiyuu, type FavSeiyuuIndex } from '@/lib/reco/favSeiyuu';
+import { getFavPeopleIndex } from '@/lib/reco/personFavorites';
+import { hasLeadFavPerson, type FavPeopleIndex } from '@/lib/reco/favPeople';
 import { AnimeRecord, AnticipationMark, SortColumn, SortDirection, AnimeListResponse, AnimeListRow } from '@/models/anime';
 
 /**
@@ -25,18 +25,18 @@ const affinityCache = new WeakMap<AnimeRecord[], {
   anticipation: Map<string, AnticipationMark>;
   /** The favourites index the marks were scored with. It is NOT derived from
    *  the row array (favourites are off the join), so it is part of the key:
-   *  starring a seiyuu must re-score the marks without waiting for a slice write. */
-  favSeiyuu: FavSeiyuuIndex;
+   *  starring a person must re-score the marks without waiting for a slice write. */
+  favPeople: FavPeopleIndex;
 }>();
 
 function getMarks(all: AnimeRecord[]) {
-  const favSeiyuu = getFavSeiyuuIndex();
+  const favPeople = getFavPeopleIndex();
   const hit = affinityCache.get(all);
-  if (hit && hit.favSeiyuu === favSeiyuu) return hit;
+  if (hit && hit.favPeople === favPeople) return hit;
   const built = {
-    affinity: buildAffinityIndex(all, { ignoredIds: getIgnoredIdSet(), favSeiyuu }),
+    affinity: buildAffinityIndex(all, { ignoredIds: getIgnoredIdSet(), favPeople }),
     anticipation: buildAnticipationIndex(all),
-    favSeiyuu,
+    favPeople,
   };
   affinityCache.set(all, built);
   return built;
@@ -62,7 +62,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       nsfw,
       hidden,
       discrepancies,
-      favSeiyuu: favSeiyuuParam,
+      favPeople: favPeopleParam,
       unrated,
       sortBy = 'mean',
       sortDir = 'desc',
@@ -165,8 +165,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     // « Avec un seiyuu favori » — a favourite in a MAIN role. Off the record
     // (favourites are not on the join), so it reads the memoized index rather
     // than going through `applyNarrowingFilters`.
-    if (typeof favSeiyuuParam === 'string' && favSeiyuuParam.toLowerCase() === 'true') {
-      animeList = animeList.filter(anime => hasMainFavSeiyuu(marks.favSeiyuu.byAnime.get(anime.id)));
+    if (typeof favPeopleParam === 'string' && favPeopleParam.toLowerCase() === 'true') {
+      animeList = animeList.filter(anime => hasLeadFavPerson(marks.favPeople.byAnime.get(anime.id)));
     }
 
 
@@ -250,7 +250,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         nsfw: (typeof nsfw === 'string' ? nsfw : null),
         hidden: (typeof hidden === 'string' ? hidden : null),
         discrepancies: (typeof discrepancies === 'string' ? discrepancies : null),
-        favSeiyuu: (typeof favSeiyuuParam === 'string' ? favSeiyuuParam : null),
+        favPeople: (typeof favPeopleParam === 'string' ? favPeopleParam : null),
         unrated: (typeof unrated === 'string' ? unrated : null),
         genres: (typeof genres === 'string' ? genres : null),
         tags: (typeof tags === 'string' ? tags : null),

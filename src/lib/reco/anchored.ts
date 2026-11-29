@@ -60,8 +60,8 @@ import {
 } from '@/lib/reco/scoring';
 import { buildFamilyTerms, matchFamilyTerms, familyCredits, type StaffFamily, type FamilyHit } from '@/lib/reco/staffFields';
 import { getIgnoredIdSet } from '@/lib/reco/ignored';
-import { getFavSeiyuuIndex } from '@/lib/reco/seiyuuFavorites';
-import { favSeiyuuValue, describeFavSeiyuu } from '@/lib/reco/favSeiyuu';
+import { getFavPeopleIndex } from '@/lib/reco/personFavorites';
+import { favPeopleValue, describeFavPeople } from '@/lib/reco/favPeople';
 import { getEffectiveStatus, getPrimaryTitle, getRatingIntent, catalogNameKey } from '@/lib/domain/animeUtils';
 import { buildRelationIndex, resolveRelations } from '@/lib/domain/relations';
 import { staffRoleTier } from '@/lib/domain/staffRole';
@@ -182,10 +182,10 @@ export function computeAnchored(
   const hiddenCanonical = new Set(getHiddenAnimeIds());
   const ignoredCanonical = getIgnoredIdSet();
   const anchorIdSet = new Set(anchors.map(a => a.id));
-  // Favourite seiyuu: user-global like `rejection`, so it holds for any anchor
+  // Favourite people: user-global like `rejection`, so it holds for any anchor
   // set. Re-ranks within the crowd pool; under `options.catalog` a weighted hit
   // also admits a title, like a content field (see the pass-1 gate).
-  const favSeiyuu = getFavSeiyuuIndex();
+  const favPeople = getFavPeopleIndex();
 
   /** candidate id -> { total backers, per-anchor split } for one crowd source. */
   type CrowdAcc = { total: number; perAnchor: Map<string, number> };
@@ -272,7 +272,7 @@ export function computeAnchored(
     if (!candIds.has(candId)) {
       const hit = CONTENT_FIELDS.some(f => (weights[f] ?? 0) > 0 && m[f].score > 0)
         || m.families.some(h => h.contribution > 0)
-        || ((weights.favSeiyuu ?? 0) > 0 && favSeiyuuValue(favSeiyuu.byAnime.get(candId)) > 0);
+        || ((weights.favPeople ?? 0) > 0 && favPeopleValue(favPeople.byAnime.get(candId)) > 0);
       if (!hit) continue;
     }
 
@@ -343,7 +343,7 @@ export function computeAnchored(
       rating: ratingM.score,
       anilistTags: tagsM.score,
       anilistStaff: staffM.score,
-      favSeiyuu: favSeiyuuValue(favSeiyuu.byAnime.get(candId)),
+      favPeople: favPeopleValue(favPeople.byAnime.get(candId)),
       rejection: TUNING.REJECTION_MIX.genre * negGenreM.score
         + TUNING.REJECTION_MIX.studio * negStudioM.score
         + TUNING.REJECTION_MIX.staffT1 * negStaffM.score,
@@ -380,7 +380,7 @@ export function computeAnchored(
             })
             .join(', ') })
         : undefined,
-      favSeiyuu: describeFavSeiyuu(favSeiyuu.byAnime.get(candId)),
+      favPeople: describeFavPeople(favPeople.byAnime.get(candId)),
       communityScore: anime.catalog.mean != null
         ? t('recoDetail.communityScore', { mean: anime.catalog.mean.toFixed(2) })
         : undefined,

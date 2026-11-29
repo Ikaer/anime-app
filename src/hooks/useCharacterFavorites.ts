@@ -8,7 +8,7 @@ export type CharacterFavoriteInput = Omit<CharacterFavorite, 'addedAt'>;
 /**
  * The favourite characters, client side: the cast section's ★ reads and toggles
  * one, the /characters gallery renders the lot. Per-mount state rather than a
- * module store — `useSeiyuuFavorites`' reason, two consumers that never share
+ * module store — `usePersonFavorites`' reason, two consumers that never share
  * a page.
  *
  * `toggle` is optimistic with revert, like the tier board's writes. The

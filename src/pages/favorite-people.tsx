@@ -1,29 +1,37 @@
 /**
- * /favorite-seiyuu — « Mes seiyuu favoris ».
+ * /favorite-people — « Mes personnes favorites ».
  *
- * One block per favourite seiyuu (`user/seiyuu_favorites.json`): who they are,
- * how much of their work you have seen, and the MAIN roles you have not — the
- * question a favourite actually asks ("what is she leading that I haven't
- * watched?"). Starring still happens on /credits/seiyuu/[id] only; this page can
- * unstar, so the list it shows is also where it is pruned.
+ * One block per favourite person (`user/person_favorites.json`): who they are,
+ * what they are starred for (a voice, or a staff craft — the KIND), how much of
+ * their work you have seen, and the leads you have not — the question a
+ * favourite actually asks ("what is she scoring / leading that I haven't
+ * watched?"). Starring happens on /credits/seiyuu/[id] and /credits/staff/[id];
+ * this page can unstar, so the list it shows is also where it is pruned.
  *
- * Reads the same `getFavSeiyuuIndex()` the rankers do, inverted per person, so a
- * title counts here exactly when it counts there: filmography ∪ cast slice,
- * resolve-only, best role per title. A favourite whose filmography has not
- * landed yet is `pending` — its numbers then cover ~your own list only, and the
- * block says so rather than looking thin.
+ * **The kind filter (`k`, comma-separated) narrows the whole page**: the person
+ * blocks AND « Où plusieurs se croisent ». It is a URL key read server-side,
+ * not a client filter over the rendered rows, because a crossing row is
+ * computed over its people — its face, its lead count and its order all change
+ * when a kind drops out, and filtering finished rows would show a row ranked
+ * for a casting the reader just excluded.
+ *
+ * Reads the same `getFavPeopleIndex()` the rankers do, inverted per person, so
+ * a title counts here exactly when it counts there. A favourite seiyuu whose
+ * filmography has not landed yet is `pending` — its numbers then cover ~your
+ * own list only, and the block says so rather than looking thin.
  *
  * SSR with no API route, like /franchise/[id]: the inversion is O(index) on the
  * server and only a lean projection crosses the wire.
  */
 import Head from 'next/head';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import type { GetServerSideProps } from 'next';
-import { getAnimeForDisplay, getAllAnilistCast, getAllAnilistSeiyuu } from '@/lib/store';
-import { getFavSeiyuuIndex, getSeiyuuFavorites } from '@/lib/reco/seiyuuFavorites';
 import { useState } from 'react';
-import type { SeiyuuRole } from '@/lib/reco/favSeiyuu';
-import { findCrossings, type CrossingCandidate } from '@/lib/reco/favSeiyuuCrossings';
+import { getAnimeForDisplay, getAllAnilistCast, getAllAnilistSeiyuu } from '@/lib/store';
+import { getFavPeopleIndex, getPersonFavorites } from '@/lib/reco/personFavorites';
+import { PERSON_KINDS, isPersonKind, hitsOfKinds, type PersonKind } from '@/lib/reco/favPeople';
+import { findCrossings, type CrossingCandidate } from '@/lib/reco/favPeopleCrossings';
 import { SEEN_STATUSES, isPrematureSequel } from '@/lib/reco/scoring';
 import { isUnseenCandidate } from '@/lib/reco/affinity';
 import { getIgnoredIdSet } from '@/lib/reco/ignored';
@@ -31,10 +39,10 @@ import { buildRelationIndex } from '@/lib/domain/relations';
 import { getFranchiseIndex } from '@/lib/domain/franchise';
 import { getEffectiveStatus, getEffectiveScore, getPrimaryTitle } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
-import { useSeiyuuFavorites } from '@/hooks/useSeiyuuFavorites';
+import { usePersonFavorites } from '@/hooks/usePersonFavorites';
 import { useT, type TranslationKey } from '@/lib/i18n';
 
-/** How many unseen lead roles each block shows before linking out. */
+/** How many unseen leads each block shows before linking out. */
 const MAX_TODO = 10;
 /** Crossing rows shown before « Voir tout ». */
 const CROSSINGS_FOLD = 12;
@@ -48,15 +56,15 @@ interface CrossingRow {
   mean: number | null;
   others: number;
   sequel: boolean;
-  people: { id: number; name: string; role: SeiyuuRole; character: string | null }[];
+  people: { id: number; name: string; kind: PersonKind; lead: boolean; detail: string | null }[];
 }
 
 interface FavTitle {
   id: string;
   title: string;
   image: string | null;
-  role: SeiyuuRole;
-  characters: string[];
+  lead: boolean;
+  detail: string[];
   status: string | null;
   score: number | null;
   startDate: string | null;
@@ -67,6 +75,7 @@ interface FavBlock {
   name: string;
   nameNative: string | null;
   image: string | null;
+  kinds: PersonKind[];
   pending: boolean;
   /** False when the stored filmography was cut at its page cap. */
   complete: boolean;
@@ -75,7 +84,7 @@ interface FavBlock {
   completed: number;
   /** Mean of your scores over their titles you rated, one decimal. */
   meanScore: number | null;
-  /** Unseen MAIN roles, newest first (unaired included — announcements are the point). */
+  /** Unseen leads, newest first (unaired included — announcements are the point). */
   todo: FavTitle[];
   todoTotal: number;
 }
@@ -83,17 +92,34 @@ interface FavBlock {
 interface Props {
   blocks: FavBlock[];
   crossings: CrossingRow[];
+  /** The kinds carried by at least one favourite — the filter offers these only. */
+  availableKinds: PersonKind[];
+  /** The active filter; empty = every kind. */
+  kinds: PersonKind[];
 }
 
-export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
+/** Where a person's filmography lives: a seiyuu page reads voices, a staff page production credits. */
+const personHref = (id: number, kind: PersonKind) => `/credits/${kind === 'seiyuu' ? 'seiyuu' : 'staff'}/${id}`;
+
+export default function FavoritePeoplePage({ blocks, crossings, availableKinds, kinds }: Props) {
   const t = useT();
-  const favs = useSeiyuuFavorites();
+  const router = useRouter();
+  const favs = usePersonFavorites();
   const [allCrossings, setAllCrossings] = useState(false);
+  const kindLabel = (k: PersonKind) => (k === 'seiyuu' ? t('people.kind.seiyuu') : t(`reco.source.${k}.label` as TranslationKey));
+
+  const setKinds = (next: PersonKind[]) => {
+    const query = { ...router.query };
+    if (next.length) query.k = next.join(','); else delete query.k;
+    void router.push({ pathname: router.pathname, query });
+  };
+  const toggleKind = (k: PersonKind) => setKinds(kinds.includes(k) ? kinds.filter(x => x !== k) : [...kinds, k]);
+
   // An unstar here drops that person from the rows at once; a row left with
   // fewer than two people is no longer a crossing.
   const liveCrossings = (favs.loaded
     ? crossings
-      .map(c => ({ ...c, people: c.people.filter(p => favs.isFavorite(p.id)) }))
+      .map(c => ({ ...c, people: c.people.filter(p => favs.isFavorite(p.id, p.kind)) }))
       .filter(c => c.people.length >= 2)
     : crossings);
   const shownCrossings = allCrossings ? liveCrossings : liveCrossings.slice(0, CROSSINGS_FOLD);
@@ -116,6 +142,20 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
           <Link className="all-link" href="/?fv=1">{t('favorites.allTitles')}</Link>
         )}
       </header>
+
+      {availableKinds.length > 1 && (
+        <div className="kinds" role="group" aria-label={t('favorites.kindFilter')}>
+          <span className="label">{t('favorites.kindFilter')}</span>
+          <button type="button" className={`kind${kinds.length === 0 ? ' on' : ''}`} aria-pressed={kinds.length === 0} onClick={() => setKinds([])}>
+            {t('favorites.kindAll')}
+          </button>
+          {availableKinds.map(k => (
+            <button key={k} type="button" className={`kind${kinds.includes(k) ? ' on' : ''}`} aria-pressed={kinds.includes(k)} onClick={() => toggleKind(k)}>
+              {kindLabel(k)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {shown.length === 0 && <p className="empty">{t('favorites.empty')}</p>}
 
@@ -153,9 +193,9 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
                   )}
                   <ul className="people">
                     {c.people.map(p => (
-                      <li key={p.id} className={p.role === 'MAIN' ? 'lead' : ''}>
-                        <Link className="person" href={`/credits/seiyuu/${p.id}`}>{p.name}</Link>
-                        {p.character && <span className="as"> · {p.character}</span>}
+                      <li key={p.id} className={p.lead ? 'lead' : ''}>
+                        <Link className="person" href={personHref(p.id, p.kind)}>{p.name}</Link>
+                        {p.detail && <span className="as"> · {p.detail}</span>}
                       </li>
                     ))}
                   </ul>
@@ -179,10 +219,13 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
               ? <img className="portrait" src={b.image} alt={b.name} loading="lazy" />
               : <span className="portrait fallback">★</span>}
             <div className="who-text">
-              <Link className="name" href={`/credits/seiyuu/${b.id}`}>
+              <Link className="name" href={personHref(b.id, b.kinds[0])}>
                 <span className="star">★</span> {b.name}
               </Link>
               {b.nameNative && <span className="native">{b.nameNative}</span>}
+              <span className="kind-tags">
+                {b.kinds.map(k => <span key={k} className="kind-tag">{kindLabel(k)}</span>)}
+              </span>
               <span className="stats">
                 {t('favorites.counts', { total: b.total, seen: b.seen, completed: b.completed })}
                 {b.meanScore !== null && <> · {t('favorites.mean', { mean: b.meanScore.toFixed(1) })}</>}
@@ -194,7 +237,7 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
               type="button"
               className="unfav"
               title={t('credits.unfavorite')}
-              onClick={() => void favs.toggle(b.id, b.name)}
+              onClick={() => void favs.remove(b.id)}
             >
               {t('credits.unfavorite')}
             </button>
@@ -208,14 +251,14 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
           ) : (
             <div className="row">
               {b.todo.map(a => (
-                <Link key={a.id} className="card" href={`/anime/${a.id}`} title={a.characters.join(', ')}>
+                <Link key={a.id} className="card" href={`/anime/${a.id}`} title={a.detail.join(', ')}>
                   {a.image
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={a.image} alt={a.title} loading="lazy" />
                     : <span className="poster-fallback" />}
                   <span className="card-title">{a.title}</span>
                   <span className="card-meta">
-                    {a.characters[0] ?? ''}
+                    {a.detail[0] ?? ''}
                     {a.startDate ? ` · ${a.startDate.slice(0, 4)}` : ''}
                   </span>
                   {a.status && (
@@ -224,7 +267,7 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
                 </Link>
               ))}
               {b.todoTotal > b.todo.length && (
-                <Link className="card more" href={`/credits/seiyuu/${b.id}?st=not_defined,plan_to_watch`}>
+                <Link className="card more" href={`${personHref(b.id, b.kinds[0])}?st=not_defined,plan_to_watch`}>
                   +{b.todoTotal - b.todo.length}
                 </Link>
               )}
@@ -241,6 +284,16 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
         .sub { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.85rem; }
         .empty { color: var(--text-muted); }
         .empty.small { font-size: 0.82rem; margin: 0; }
+
+        .kinds { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .kinds .label { color: var(--text-muted); font-size: 0.78rem; margin-right: 2px; }
+        .kind { cursor: pointer; font: inherit; font-size: 0.78rem; padding: 2px 10px; border-radius: 999px;
+          background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); }
+        .kind:hover { border-color: var(--border-hover); color: var(--text-primary); }
+        .kind.on { border-color: #f5c518; color: #f5c518; }
+        .kind-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+        .kind-tag { font-size: 0.68rem; padding: 0 7px; border-radius: 999px; color: var(--text-secondary);
+          background: var(--bg-tertiary); border: 1px solid var(--border-color); }
 
         /* Classes carried by a next/link are :global() and scoped by hand —
            styled-jsx leaves a className handed to a COMPONENT untouched. */
@@ -312,37 +365,48 @@ export default function FavoriteSeiyuuPage({ blocks, crossings }: Props) {
   );
 }
 
-export const getServerSideProps: GetServerSideProps<Props> = async () => {
-  const favorites = getSeiyuuFavorites();
-  if (favorites.length === 0) return { props: { blocks: [], crossings: [] } };
+export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
+  const all = getPersonFavorites();
+  const availableKinds = PERSON_KINDS.filter(k => all.some(f => f.kinds.includes(k)));
+  const raw = typeof ctx.query.k === 'string' ? ctx.query.k.split(',') : [];
+  // Only kinds someone carries: a stale `k` naming a kind nobody is starred
+  // for would otherwise filter the page to nothing with no visible cause.
+  const kinds = raw.filter(isPersonKind).filter(k => availableKinds.includes(k));
+  const wanted = kinds.length ? new Set<PersonKind>(kinds) : null;
+  const favorites = wanted ? all.filter(f => f.kinds.some(k => wanted.has(k))) : all;
+  if (favorites.length === 0) return { props: { blocks: [], crossings: [], availableKinds, kinds } };
 
   const titleLang = getTitleLanguage();
-  const index = getFavSeiyuuIndex();
+  const index = getFavPeopleIndex();
   const pending = new Set(index.pending);
-  const filmographies = getAllAnilistSeiyuu();
+  const anySeiyuu = favorites.some(f => f.kinds.includes('seiyuu'));
+  const filmographies = anySeiyuu ? getAllAnilistSeiyuu() : {};
   const byId = new Map(getAnimeForDisplay().map(r => [r.id, r]));
 
-  // Invert the per-title index into per-person title lists.
-  const perStaff = new Map<number, { id: string; role: SeiyuuRole; characters: string[] }[]>();
+  // Invert the per-title index into per-person title lists, under the filter.
+  const perStaff = new Map<number, { id: string; lead: boolean; detail: string[] }[]>();
   for (const [animeId, hits] of index.byAnime) {
-    for (const hit of hits) {
+    for (const hit of hitsOfKinds(hits, wanted)) {
       let list = perStaff.get(hit.staffId);
       if (!list) { list = []; perStaff.set(hit.staffId, list); }
-      list.push({ id: animeId, role: hit.role, characters: hit.characters });
+      list.push({ id: animeId, lead: hit.lead, detail: hit.detail });
     }
   }
 
-  // A pending favourite has no filmography to take a portrait from; the cast
-  // slice is read only then, being the bulkiest AniList payload there is.
+  // A seiyuu with no filmography yet has no portrait there; the cast slice is
+  // read only then, being the bulkiest AniList payload there is. Staff carry
+  // no portrait anywhere in the store and fall back to the ★ disc.
   let castFaces: Map<number, { image?: string; nameNative?: string }> | null = null;
   const faceFromCast = (staffId: number) => {
     if (!castFaces) {
       castFaces = new Map();
-      const wanted = new Set(favorites.filter(f => !filmographies[String(f.id)]).map(f => f.id));
-      for (const entry of Object.values(getAllAnilistCast())) {
-        for (const ch of entry.characters) {
-          for (const va of ch.voiceActors) {
-            if (wanted.has(va.id) && !castFaces.has(va.id)) castFaces.set(va.id, { image: va.image, nameNative: va.nameNative });
+      const want = new Set(favorites.filter(f => f.kinds.includes('seiyuu') && !filmographies[String(f.id)]).map(f => f.id));
+      if (want.size) {
+        for (const entry of Object.values(getAllAnilistCast())) {
+          for (const ch of entry.characters) {
+            for (const va of ch.voiceActors) {
+              if (want.has(va.id) && !castFaces.has(va.id)) castFaces.set(va.id, { image: va.image, nameNative: va.nameNative });
+            }
           }
         }
       }
@@ -351,8 +415,9 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
   };
 
   const blocks: FavBlock[] = favorites.map(fav => {
-    const film = filmographies[String(fav.id)];
-    const face = film ?? faceFromCast(fav.id);
+    const isVoice = fav.kinds.includes('seiyuu');
+    const film = isVoice ? filmographies[String(fav.id)] : undefined;
+    const face = film ?? (isVoice ? faceFromCast(fav.id) : undefined);
     const titles: FavTitle[] = [];
     for (const credit of perStaff.get(fav.id) ?? []) {
       const record = byId.get(credit.id);
@@ -362,8 +427,8 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
         id: record.id,
         title: getPrimaryTitle(record, titleLang),
         image: record.catalog.mainPicture?.medium ?? null,
-        role: credit.role,
-        characters: credit.characters,
+        lead: credit.lead,
+        detail: credit.detail,
         status: getEffectiveStatus(record) ?? null,
         score: score && score > 0 ? score : null,
         startDate: record.catalog.startDate ?? null,
@@ -371,7 +436,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
     }
     const scored = titles.filter(a => a.score !== null);
     const todoAll = titles
-      .filter(a => a.role === 'MAIN' && !(a.status && SEEN_STATUSES.has(a.status)))
+      .filter(a => a.lead && !(a.status && SEEN_STATUSES.has(a.status)))
       // Undated last: an announcement with no date yet is still news, but not the newest.
       .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? '') || a.title.localeCompare(b.title));
     return {
@@ -379,6 +444,8 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
       name: film?.name || fav.name,
       nameNative: face?.nameNative ?? null,
       image: face?.image ?? null,
+      // Display order is the filter's, so a seiyuu-and-composer reads the same everywhere.
+      kinds: PERSON_KINDS.filter(k => fav.kinds.includes(k)),
       pending: pending.has(fav.id),
       complete: film ? film.complete : true,
       total: titles.length,
@@ -394,13 +461,15 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
 
   // Crossings: the « Recommandé » mark's notion of unseen (hidden, « Ignorer »
   // and a rating intent all refuse), the wide franchise scope, and the mark's
-  // premature-sequel test to pick each row's entry point.
+  // premature-sequel test to pick each row's entry point. Computed over the
+  // FILTERED hits — see the header on why this is not a client-side filter.
   const rows = getAnimeForDisplay();
   const ignored = getIgnoredIdSet();
   const franchises = getFranchiseIndex(rows);
   const relations = buildRelationIndex(rows);
   const candidates: CrossingCandidate[] = [];
-  for (const [animeId, hits] of index.byAnime) {
+  for (const [animeId, allHits] of index.byAnime) {
+    const hits = hitsOfKinds(allHits, wanted);
     if (hits.length < 2) continue;
     const record = byId.get(animeId);
     if (!record || !isUnseenCandidate(record, ignored)) continue;
@@ -429,11 +498,12 @@ export const getServerSideProps: GetServerSideProps<Props> = async () => {
       people: c.hits.map(h => ({
         id: h.staffId,
         name: names.get(h.staffId) || h.name,
-        role: h.role,
-        character: h.characters[0] ?? null,
+        kind: h.kind,
+        lead: h.lead,
+        detail: h.detail[0] ?? null,
       })),
     };
   });
 
-  return { props: { blocks, crossings } };
+  return { props: { blocks, crossings, availableKinds, kinds } };
 };

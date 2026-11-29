@@ -2,14 +2,14 @@
  * Favourite characters — `user/character_favorites.json`, the owner's own
  * registry of characters they care about.
  *
- * ⚠️ Durable user data, like `boxes.json` and `seiyuu_favorites.json`: no
+ * ⚠️ Durable user data, like `boxes.json` and `person_favorites.json`: no
  * provider can re-supply which characters the owner chose. It belongs in the
  * posture doc's "costs that are real" list.
  *
  * **It lives in `lib/user/` rather than in `lib/reco/` beside
- * `seiyuuFavorites.ts`, and that is a statement, not filing.** Everything in
+ * `personFavorites.ts`, and that is a statement, not filing.** Everything in
  * `reco/` is an engine annotation: a seed mute removes a term from the sum, a
- * favourite seiyuu adds one. This one feeds NO ranker, no filter and no cron
+ * favourite person adds one. This one feeds NO ranker, no filter and no cron
  * step — see the measurement on `CharacterFavorite` in `@/models/anime` for
  * why a character cannot carry the signal a seiyuu does. Putting it in `reco/`
  * would advertise a knob that does not exist.

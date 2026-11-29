@@ -48,8 +48,8 @@ export interface AnimeFiltersState {
   nsfw: string[];
   hiddenOnly: boolean;
   discrepanciesOnly: boolean;
-  /** A favourite seiyuu holds a MAIN role (reco/favSeiyuu.ts). */
-  favSeiyuuOnly: boolean;
+  /** A favourite person holds a lead: a MAIN role, or most of the title in their craft (reco/favPeople.ts). */
+  favPeopleOnly: boolean;
   unratedOnly: boolean;
   minScore: number | null;
   maxScore: number | null;
@@ -167,7 +167,7 @@ export const DEFAULT_FILTERS: AnimeFiltersState = {
   nsfw: [],
   hiddenOnly: false,
   discrepanciesOnly: false,
-  favSeiyuuOnly: false,
+  favPeopleOnly: false,
   unratedOnly: false,
   minScore: null,
   maxScore: null,
@@ -236,7 +236,7 @@ const PARAM_KEYS = {
   nsfw: 'ns',
   hidden: 'h',
   discrepancies: 'disc',
-  favSeiyuu: 'fv',
+  favPeople: 'fv',
   unrated: 'ur',
   minScore: 'min',
   maxScore: 'max',
@@ -326,8 +326,8 @@ function encodeFiltersToParams(filters: Partial<AnimeFiltersState>): URLSearchPa
     params.set(PARAM_KEYS.discrepancies, '1');
   }
 
-  if (filters.favSeiyuuOnly) {
-    params.set(PARAM_KEYS.favSeiyuu, '1');
+  if (filters.favPeopleOnly) {
+    params.set(PARAM_KEYS.favPeople, '1');
   }
 
   if (filters.unratedOnly) {
@@ -414,7 +414,7 @@ function decodeUrlToFilters(params: URLSearchParams): AnimeFiltersState {
     nsfw: decodeGenres(params.get(PARAM_KEYS.nsfw)),
     hiddenOnly: params.get(PARAM_KEYS.hidden) === '1',
     discrepanciesOnly: params.get(PARAM_KEYS.discrepancies) === '1',
-    favSeiyuuOnly: params.get(PARAM_KEYS.favSeiyuu) === '1',
+    favPeopleOnly: params.get(PARAM_KEYS.favPeople) === '1',
     unratedOnly: params.get(PARAM_KEYS.unrated) === '1',
     minScore: params.has(PARAM_KEYS.minScore) ? parseFloat(params.get(PARAM_KEYS.minScore)!) : null,
     maxScore: params.has(PARAM_KEYS.maxScore) ? parseFloat(params.get(PARAM_KEYS.maxScore)!) : null,

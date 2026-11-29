@@ -34,7 +34,9 @@ import { buildCrosswalkIndexes, getAllAnilistCast, getAnilistSeiyuu, getAnimeFor
 import { applyNarrowingFilters, getStatusFilterKey, sortAnimeRecords } from '@/lib/domain/animeUtils';
 import { listAnimeByStudio, listAnimeByStaff, listAnimeBySeiyuu, listAnimeBySeiyuuFilmography, toCredited, type CreditedAnime } from '@/lib/domain/creditsCatalog';
 import { decodeCreditsState, useCreditsUrlState } from '@/hooks';
-import { useSeiyuuFavorites } from '@/hooks/useSeiyuuFavorites';
+import { usePersonFavorites } from '@/hooks/usePersonFavorites';
+import { staffKindsOf } from '@/lib/reco/favPeople';
+import type { StaffFamily } from '@/lib/reco/staffFields';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { useT, type TranslationKey } from '@/lib/i18n';
 import type { SortColumn, SortDirection } from '@/models/anime';
@@ -96,17 +98,24 @@ interface Props {
   unresolved: number | null;
   /** Seiyuu, `anilist` source only — false when truncated at the page cap. */
   complete: boolean;
+  /**
+   * Staff only: the craft families this person holds credits in, most-credited
+   * first — exactly what the ★ can star them for (`staffKindsOf`). Empty when
+   * every credit is in no family (a `Music Producer`), and then there is
+   * nothing to follow.
+   */
+  staffKinds: { kind: StaffFamily; titles: number }[];
 }
 
 export default function CreditsPage({
   type, id, name, nameNative, image, items, total, availableGenres, castCovered, catalogTotal,
-  filmographySource, pending, unresolved, complete,
+  filmographySource, pending, unresolved, complete, staffKinds,
 }: Props) {
   const t = useT();
   const router = useRouter();
   const { state, update } = useCreditsUrlState(`/credits/${type}/${id}`);
-  const seiyuuFavs = useSeiyuuFavorites();
-  const isFav = type === 'seiyuu' && seiyuuFavs.isFavorite(id);
+  const personFavs = usePersonFavorites();
+  const isFav = type === 'seiyuu' && personFavs.isFavorite(id, 'seiyuu');
   // An empty name only happens on a pending seiyuu nothing local knows yet —
   // the person's identity arrives with the filmography, so name them generically
   // rather than rendering "Roles voiced by " with a hole in it.
@@ -297,13 +306,13 @@ export default function CreditsPage({
                       since this is where their filmography is read. Starring
                       also starts the AniList filmography fetch server-side,
                       which is what lets the favourite reach the rankers. */}
-                  {name && seiyuuFavs.loaded && (
+                  {name && personFavs.loaded && (
                     <button
                       type="button"
                       className={`fav-toggle${isFav ? ' on' : ''}`}
                       aria-pressed={isFav}
                       title={t('credits.favoriteHint')}
-                      onClick={() => void seiyuuFavs.toggle(id, name)}
+                      onClick={() => void personFavs.toggle(id, name, 'seiyuu')}
                     >
                       {t(isFav ? 'credits.unfavorite' : 'credits.favorite')}
                     </button>
@@ -318,6 +327,37 @@ export default function CreditsPage({
                       {t(showFaces ? 'credits.hideFaces' : 'credits.showFaces')}
                     </button>
                   )}
+                </span>
+              </span>
+            ) : type === 'staff' && name ? (
+              /* A staff member is starred for a CRAFT, one toggle per family
+                 they hold credits in: Kajiura the composer counts on her
+                 scores, not on the theme songs she also wrote. Inline for the
+                 same styled-jsx reason as the seiyuu box above. */
+              <span className="who">
+                <span className="who-text">
+                  <span>{heading}</span>
+                  {personFavs.loaded && (staffKinds.length > 0 ? (
+                    <span className="fav-kinds">
+                      {staffKinds.map(({ kind, titles }) => {
+                        const on = personFavs.isFavorite(id, kind);
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            className={`fav-toggle${on ? ' on' : ''}`}
+                            aria-pressed={on}
+                            title={t('credits.favoriteStaffHint', { kind: t(`reco.source.${kind}.label` as TranslationKey) })}
+                            onClick={() => void personFavs.toggle(id, name, kind)}
+                          >
+                            {on ? '★' : '☆'} {t(`reco.source.${kind}.label` as TranslationKey)} · {titles}
+                          </button>
+                        );
+                      })}
+                    </span>
+                  ) : (
+                    <span className="native">{t('credits.favoriteStaffNone')}</span>
+                  ))}
                 </span>
               </span>
             ) : heading}
@@ -468,6 +508,8 @@ export default function CreditsPage({
           color: var(--text-secondary); background: var(--bg-tertiary); border: 1px solid var(--border-color); }
         .fav-toggle:hover { color: var(--text-primary); border-color: var(--border-hover); }
         .fav-toggle.on { color: #f5c518; border-color: #f5c518; }
+        .fav-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+        .fav-kinds .fav-toggle { margin-top: 4px; }
         .faces-toggle:hover { color: var(--text-primary); border-color: var(--border-hover); }
         .who .portrait { width: 44px; height: 44px; border-radius: 50%; object-fit: cover;
           border: 1px solid var(--border-color); }
@@ -655,6 +697,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
       pending,
       unresolved: result.unresolved ?? null,
       complete: result.complete ?? true,
+      staffKinds: type === 'staff' ? staffKindsOf(id, result.records) : [],
     },
   };
 };

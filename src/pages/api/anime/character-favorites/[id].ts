@@ -1,5 +1,5 @@
 /**
- * Star / unstar one character (AniList character id). `seiyuu-favorites/[id].ts`'
+ * Star / unstar one character (AniList character id). `person-favorites/[id].ts`'
  * shape: a `user/` annotation with no remote to fan out to.
  *
  * ⚠️ **No fetch is started here, unlike the seiyuu route, and that is the whole

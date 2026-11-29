@@ -768,7 +768,7 @@ export type RecoSource =
   | 'rating'       // taste-profile affinity on the age rating (IDF-weighted)
   | 'anilistTags'  // taste-profile affinity on AniList catalog tags (IDF-weighted)
   | 'anilistStaff' // taste-profile affinity on AniList staff/creators (IDF-weighted)
-  | 'favSeiyuu'    // a favourite seiyuu voices this title (noisy-OR by role — see reco/favSeiyuu.ts)
+  | 'favPeople'    // a favourite person is credited here — a voice, or their starred craft (noisy-OR — see reco/favPeople.ts)
   | 'communityScore' // the crowd's VERDICT (catalog.mean), as a percentile of the pool
   | 'rejection'    // overlap with the "disliked" profile (dropped / low-scored)
   | 'popularity';  // MAL popularity — negative weight makes the feed nichier
@@ -1024,7 +1024,7 @@ export interface AnimeListResponse {
     nsfw: string | null;
     hidden: string | null;
     discrepancies: string | null;
-    favSeiyuu: string | null;
+    favPeople: string | null;
     unrated: string | null;
     genres: string | null;
     tags: string | null;
@@ -1067,13 +1067,13 @@ export interface AnimeListResponse {
  * Do NOT "complete" this by wiring it into `scoring.ts`.
  *
  * That is also why it lives in `lib/user/`, not `lib/reco/` beside
- * `seiyuuFavorites.ts`: `reco/` means an engine annotation, and this one
+ * `personFavorites.ts`: `reco/` means an engine annotation, and this one
  * deliberately annotates nothing.
  *
  * Identity, name, portrait and origin title are denormalized at star time so
  * the gallery renders with no join at all — the cast slice is still preferred
  * when it holds the character (it is fresher, and a refill may have improved
- * the portrait), exactly as `SeiyuuFavorite.name` renders before a filmography.
+ * the portrait), exactly as `PersonFavorite.name` renders before a filmography.
  */
 export interface CharacterFavorite {
   /** AniList character id — the id space of `AniListCharacterEntry.id`. */

@@ -8,10 +8,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findCrossings, type CrossingCandidate } from '@/lib/reco/favSeiyuuCrossings';
-import type { FavSeiyuuHit, SeiyuuRole } from '@/lib/reco/favSeiyuu';
+import { findCrossings, type CrossingCandidate } from '@/lib/reco/favPeopleCrossings';
+import { FAV_SEIYUU_ROLE_WEIGHT, type FavPersonHit, type SeiyuuRole } from '@/lib/reco/favPeople';
 
-const hit = (staffId: number, role: SeiyuuRole): FavSeiyuuHit => ({ staffId, name: `p${staffId}`, role, characters: [] });
+const hit = (staffId: number, role: SeiyuuRole): FavPersonHit => ({
+  staffId, name: `p${staffId}`, kind: 'seiyuu', role, weight: FAV_SEIYUU_ROLE_WEIGHT[role], lead: role === 'MAIN', detail: [],
+});
 
 const cand = (id: string, roles: SeiyuuRole[], over: Partial<CrossingCandidate> = {}): CrossingCandidate => ({
   id,

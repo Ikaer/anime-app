@@ -38,8 +38,8 @@ import {
 import { getRecommendationsData } from '@/lib/reco/data';
 import { getIgnoredIdSet } from '@/lib/reco/ignored';
 import { getSeedMuteSet } from '@/lib/reco/seedMutes';
-import { getFavSeiyuuIndex } from '@/lib/reco/seiyuuFavorites';
-import { favSeiyuuValue, describeFavSeiyuu } from '@/lib/reco/favSeiyuu';
+import { getFavPeopleIndex } from '@/lib/reco/personFavorites';
+import { favPeopleValue, describeFavPeople } from '@/lib/reco/favPeople';
 import { getEffectiveStatus, getEffectiveScore, getPrimaryTitle, getRatingIntent, catalogNameKey } from '@/lib/domain/animeUtils';
 import { buildRelationIndex } from '@/lib/domain/relations';
 import { staffRoleTier } from '@/lib/domain/staffRole';
@@ -224,12 +224,13 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
    */
   const mutedSeeds = getSeedMuteSet();
   /**
-   * Favourite seiyuu. RE-RANKS only, like the metadata sources: it never puts a
+   * Favourite people. RE-RANKS only, like the metadata sources: it never puts a
    * title in the pool, so a favourite's filmography cannot flood the feed with
-   * titles nothing else points at. Built from the filmography slice, not the
-   * cast slice (which only covers the owner's own list — see favSeiyuu.ts).
+   * titles nothing else points at. Built catalog-wide — the seiyuu filmography
+   * slice and the rows' own staff credits, never the cast slice alone (which
+   * only covers the owner's own list — see favPeople.ts).
    */
-  const favSeiyuu = getFavSeiyuuIndex();
+  const favPeople = getFavPeopleIndex();
 
   // Accumulate affinity from edges, grouped by originating seed.
   const acc = new Map<string, Accumulator>();
@@ -393,7 +394,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
       rating: ratingM.score,
       anilistTags: anilistTagsM.score,
       anilistStaff: anilistStaffM.score,
-      favSeiyuu: favSeiyuuValue(favSeiyuu.byAnime.get(anime.id)),
+      favPeople: favPeopleValue(favPeople.byAnime.get(anime.id)),
       rejection: TUNING.REJECTION_MIX.genre * negGenreM.score
         + TUNING.REJECTION_MIX.studio * negStudioM.score
         + TUNING.REJECTION_MIX.staffT1 * negStaffM.score,
@@ -446,7 +447,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
             })
             .join(', ')
         : undefined,
-      favSeiyuu: describeFavSeiyuu(favSeiyuu.byAnime.get(anime.id)),
+      favPeople: describeFavPeople(favPeople.byAnime.get(anime.id)),
       communityScore: anime.catalog.mean != null
         ? t('recoDetail.communityScore', { mean: anime.catalog.mean.toFixed(2) })
         : undefined,

@@ -61,7 +61,7 @@ const FULL: AnimeFiltersState = {
   nsfw: ['white', 'unknown'],
   hiddenOnly: true,
   discrepanciesOnly: true,
-  favSeiyuuOnly: true,
+  favPeopleOnly: true,
   unratedOnly: true,
   minScore: 6.5,
   maxScore: 9,

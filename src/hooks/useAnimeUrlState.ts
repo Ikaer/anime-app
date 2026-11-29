@@ -164,7 +164,7 @@ export function useAnimeUrlState(): UseAnimeUrlStateReturn {
     nsfw: currentState.nsfw,
     hiddenOnly: currentState.hiddenOnly,
     discrepanciesOnly: currentState.discrepanciesOnly,
-    favSeiyuuOnly: currentState.favSeiyuuOnly,
+    favPeopleOnly: currentState.favPeopleOnly,
     unratedOnly: currentState.unratedOnly,
     minScore: currentState.minScore,
     maxScore: currentState.maxScore,

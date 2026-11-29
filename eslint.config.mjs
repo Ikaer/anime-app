@@ -29,7 +29,7 @@ const SERVER_ONLY = [
   '@/lib/reco/profiles',
   '@/lib/reco/recoCreditStore',
   '@/lib/reco/refresh',
-  '@/lib/reco/seiyuuFavorites',
+  '@/lib/reco/personFavorites',
   '@/lib/reco/similar',
   '@/lib/user/**',
 ].flatMap((p) => [p, p.replace(/^@\//, '**/')]);
@@ -38,7 +38,7 @@ const SERVER_ONLY_MESSAGE =
   'Server-only module (transitively reaches fs) — components and hooks must not bundle it. ' +
   'Types are fine: use `import type`. Values belong in a page, getServerSideProps or an API route; ' +
   'the client-safe helpers are @/lib/domain/**, @/lib/url/**, @/lib/i18n, ' +
-  '@/lib/reco/{weights,scoring,byCredits,staffFields,profileWeights,favSeiyuu} and @/lib/providers/{capabilities,personalState,discrepancy}.';
+  '@/lib/reco/{weights,scoring,byCredits,staffFields,profileWeights,favPeople,favPeopleCrossings} and @/lib/providers/{capabilities,personalState,discrepancy}.';
 
 // Store exports that WRITE. The MCP surface is read-only by contract, and these
 // are the names that would break it — including `resolveCanonicalId(s)`, which
@@ -96,12 +96,12 @@ const SEED_MUTE_WRITE_MESSAGE =
   "a mute is a subtraction. The tool surface reports the diagnosis; the owner clicks the mute " +
   "in the app (the feed card's seed hint, or the « Sources » sidebar section).";
 
-const SEIYUU_FAVORITE_WRITE_MESSAGE =
-  "Favourite seiyuu are the OWNER's call. Reading them is fine (getSeiyuuFavorites / " +
-  "getFavSeiyuuIndex) — `recommend` already reports a favSeiyuu contribution — but starring one " +
-  "feeds the favSeiyuu source and the « Recommandé » mark, so a model able to set one would be " +
+const PERSON_FAVORITE_WRITE_MESSAGE =
+  "Favourite people are the OWNER's call. Reading them is fine (getPersonFavorites / " +
+  "getFavPeopleIndex) — `recommend` already reports a favPeople contribution — but starring one " +
+  "feeds the favPeople source and the « Recommandé » mark, so a model able to set one would be " +
   "tuning the answer it is about to give: addSeedMute's objection, unchanged. The owner stars a " +
-  "seiyuu on /credits/seiyuu/[id].";
+  "person on /credits/seiyuu/[id] or /credits/staff/[id].";
 
 const CHARACTER_FAVORITE_WRITE_MESSAGE =
   "Favourite characters are the OWNER's registry. Reading them is fine " +
@@ -259,12 +259,12 @@ export default defineConfig([
               message: SEED_MUTE_WRITE_MESSAGE,
             },
             {
-              // Favourite seiyuu: the seed-mute shape — readers open, the two
+              // Favourite people: the seed-mute shape — readers open, the two
               // writers blocked by name.
-              name: '@/lib/reco/seiyuuFavorites',
-              importNames: ['addSeiyuuFavorite', 'removeSeiyuuFavorite'],
+              name: '@/lib/reco/personFavorites',
+              importNames: ['addPersonFavorite', 'removePersonFavorite'],
               allowTypeImports: true,
-              message: SEIYUU_FAVORITE_WRITE_MESSAGE,
+              message: PERSON_FAVORITE_WRITE_MESSAGE,
             },
             {
               // Favourite characters: the same shape again. Nothing ranks on

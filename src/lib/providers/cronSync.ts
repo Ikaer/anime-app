@@ -47,7 +47,7 @@ import { isPersonalProviderEnabled } from '@/lib/providers/registry';
 import { isRecommendationsRefreshRunning, performRecommendationsRefresh } from '@/lib/reco/refresh';
 import { getRecommendationsData } from '@/lib/reco/data';
 import { captureAffinityMarks } from '@/lib/reco/markHistoryStore';
-import { getSeiyuuFavorites } from '@/lib/reco/seiyuuFavorites';
+import { getPersonFavorites } from '@/lib/reco/personFavorites';
 import { topUpSeiyuuFilmography } from '@/lib/providers/anilist/seiyuu';
 import { appendLog } from '@/lib/config/connectionLog';
 import { recordCronRun } from '@/lib/providers/cronHealth';
@@ -440,14 +440,15 @@ async function refreshRecommendations(accessToken: string | null): Promise<CronS
  * whoever asked, and every point is written once or overwritten idempotently.
  */
 /**
- * Keep the favourite seiyuu's filmographies current: one AniList request per
- * favourite (page 1, newest first — see `topUpSeiyuuFilmography`), or the full
+ * Keep the favourite SEIYUU's filmographies current (a favourite starred only
+ * for a staff craft has none — its credits are the catalog's own, kept current
+ * by the meta sweep): one AniList request per favourite (page 1, newest first — see `topUpSeiyuuFilmography`), or the full
  * fetch for a favourite whose filmography never landed (a failed fetch when it
  * was starred is retried here). Anonymous, like AniList's catalog role, so
  * ungated. Before `affinityMarks`, so the snapshot sees tonight's casts.
  */
 async function topUpSeiyuuFavorites(): Promise<CronStepOutcome> {
-  const favorites = getSeiyuuFavorites();
+  const favorites = getPersonFavorites().filter(f => f.kinds.includes('seiyuu'));
   if (favorites.length === 0) return { ok: true, skipped: true, reason: 'No favourite seiyuu' };
   let failed = 0;
   for (const fav of favorites) {

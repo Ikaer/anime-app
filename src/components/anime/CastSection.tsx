@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { AniListCharacterEntry } from '@/models/anime';
 import { useCharacterFavorites } from '@/hooks/useCharacterFavorites';
 import { useT } from '@/lib/i18n';
-import { useSeiyuuFavorites } from '@/hooks/useSeiyuuFavorites';
+import { usePersonFavorites } from '@/hooks/usePersonFavorites';
 import styles from './CastSection.module.css';
 
 interface CastResponse {
@@ -73,7 +73,8 @@ export default function CastSection({ animeId, initialCast }: CastSectionProps) 
   const [expanded, setExpanded] = useState(false);
   // Read-only here: starring stays on /credits/seiyuu/[id], where the
   // filmography the favourite feeds on is read.
-  const { isFavorite } = useSeiyuuFavorites();
+  const { isFavorite: isFavoritePerson } = usePersonFavorites();
+  const isFavorite = (id: number) => isFavoritePerson(id, 'seiyuu');
 
   // The detail page's RefreshButton force-refetches cast, then re-runs
   // getServerSideProps via router.replace — which hands us a NEW `initialCast`

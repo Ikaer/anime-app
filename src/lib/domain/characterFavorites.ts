@@ -3,7 +3,7 @@
  * the gallery renders. Client-safe (no `fs`); the store itself is
  * `lib/user/characterFavorites.ts`.
  *
- * Same split as `reco/favSeiyuu.ts` / `reco/seiyuuFavorites.ts`, for the same
+ * Same split as `reco/favPeople.ts` / `reco/personFavorites.ts`, for the same
  * reason: the arithmetic is testable without a store on disk, and the module
  * that opens files is not.
  */

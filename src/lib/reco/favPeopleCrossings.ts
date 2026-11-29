@@ -1,14 +1,15 @@
 /**
- * « Où plusieurs se croisent » — unseen titles where SEVERAL favourite seiyuu
- * hold a real role, one row per franchise. Client-safe and pure: the caller
- * (`/favorite-seiyuu`'s getServerSideProps) decides eligibility and hands over
+ * « Où plusieurs se croisent » — unseen titles where SEVERAL favourite people
+ * hold a real role (a voice, or a credit in their starred craft), one row per
+ * franchise. Client-safe and pure: the caller
+ * (`/favorite-people`'s getServerSideProps) decides eligibility and hands over
  * lean candidates, so every rule below is testable without a store.
  *
  * Rules, each of which fails silently if dropped (pinned in
- * tests/reco/favSeiyuuCrossings.test.ts):
+ * tests/reco/favPeopleCrossings.test.ts):
  *
- * - **Only roles that weigh count** (`FAV_SEIYUU_ROLE_WEIGHT > 0`). A crowd
- *   voice is not a crossing; counting BACKGROUND would put every long-runner
+ * - **Only hits that weigh count** (`weight > 0`). A crowd voice is not a
+ *   crossing; counting BACKGROUND would put every long-runner
  *   with a big extras cast on top.
  * - **Two distinct people minimum.** The index already holds a person once per
  *   title at their best role, so a seiyuu voicing twins is never two.
@@ -25,7 +26,7 @@
  *   their best role there, and the row ranks on that union. The row is a
  *   statement about the franchise; ranking on the face alone would sink a
  *   franchise whose strongest crossing is not its first entry.
- * - **Ordered by leads, then people — NOT by `favSeiyuuValue`.** The noisy-OR
+ * - **Ordered by leads, then people — NOT by `favPeopleValue`.** The noisy-OR
  *   saturates: two MAIN roles already give 0.91, so dozens of rows tie on the
  *   reco value while the counts still separate them. The community mean breaks
  *   ties; it is never a filter (a casting says nothing about quality, so the
@@ -34,13 +35,13 @@
  *   promo where four favourites say one line each is noise, not a show.
  */
 
-import { FAV_SEIYUU_ROLE_WEIGHT, type FavSeiyuuHit } from './favSeiyuu';
+import type { FavPersonHit } from './favPeople';
 
 const NOT_A_SHOW = new Set(['pv', 'cm', 'music']);
 
 export interface CrossingCandidate {
   id: string;
-  hits: readonly FavSeiyuuHit[];
+  hits: readonly FavPersonHit[];
   mediaType?: string;
   /** `catalog.startDate`, any precision; undated sorts last. */
   startDate?: string;
@@ -55,7 +56,7 @@ export interface Crossing {
   /** The entry the row shows and links to. */
   id: string;
   /** Favourites with a weighing role anywhere in the qualifying entries, best role each, leads first. */
-  hits: FavSeiyuuHit[];
+  hits: FavPersonHit[];
   main: number;
   count: number;
   /** Other qualifying entries of the same franchise, folded into this row. */
@@ -66,7 +67,7 @@ export interface Crossing {
 
 interface Scored {
   c: CrossingCandidate;
-  hits: FavSeiyuuHit[];
+  hits: FavPersonHit[];
   main: number;
 }
 
@@ -84,9 +85,9 @@ export function findCrossings(candidates: readonly CrossingCandidate[]): Crossin
   const groups = new Map<string, Scored[]>();
   for (const c of candidates) {
     if (c.mediaType && NOT_A_SHOW.has(c.mediaType)) continue;
-    const hits = c.hits.filter(h => FAV_SEIYUU_ROLE_WEIGHT[h.role] > 0);
+    const hits = c.hits.filter(h => h.weight > 0);
     if (hits.length < 2) continue;
-    const scored: Scored = { c, hits, main: hits.filter(h => h.role === 'MAIN').length };
+    const scored: Scored = { c, hits, main: hits.filter(h => h.lead).length };
     const g = groups.get(c.franchiseKey);
     if (g) g.push(scored); else groups.set(c.franchiseKey, [scored]);
   }
@@ -95,19 +96,19 @@ export function findCrossings(candidates: readonly CrossingCandidate[]): Crossin
   for (const entries of groups.values()) {
     entries.sort((a, b) => Number(a.c.sequel) - Number(b.c.sequel) || byAirDate(a, b) || byStrength(a, b));
     const face = entries[0];
-    const people = new Map<number, FavSeiyuuHit>();
+    const people = new Map<number, FavPersonHit>();
     for (const e of entries) {
       for (const h of e.hits) {
         const prev = people.get(h.staffId);
-        if (!prev) { people.set(h.staffId, { ...h, characters: [...h.characters] }); continue; }
-        if (h.role === 'MAIN' && prev.role !== 'MAIN') { prev.role = 'MAIN'; prev.characters = [...h.characters]; }
+        if (!prev) { people.set(h.staffId, { ...h, detail: [...h.detail] }); continue; }
+        if (h.lead && !prev.lead) Object.assign(prev, { ...h, detail: [...h.detail] });
       }
     }
     // The face's own people first (its characters are the ones its poster shows), leads first.
     const onFace = new Set(face.hits.map(h => h.staffId));
     const hits = [...people.values()].sort((a, b) =>
-      Number(b.role === 'MAIN') - Number(a.role === 'MAIN') || Number(onFace.has(b.staffId)) - Number(onFace.has(a.staffId)));
-    const main = hits.filter(h => h.role === 'MAIN').length;
+      Number(b.lead) - Number(a.lead) || Number(onFace.has(b.staffId)) - Number(onFace.has(a.staffId)));
+    const main = hits.filter(h => h.lead).length;
     rows.push({
       id: face.c.id,
       hits,
