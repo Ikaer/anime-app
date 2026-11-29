@@ -345,6 +345,7 @@
   "tier.gapChipHint": "My score − {provider} mean",
   "tier.hoverMine": "me {score}",
   "tier.rungAddAbove": "Add a rung above",
+  "tier.rungSplit": "+ rung",
   "tier.rungAddBelow": "Add a rung below",
   "tier.rungDelete": "Delete this rung",
   "tier.rungMax": "At most {max} rungs per score",

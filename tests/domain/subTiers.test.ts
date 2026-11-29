@@ -13,9 +13,10 @@ import {
   MAX_RUNGS, applyLayout, deriveLayout, resolveSubTier, rungValue, valuesFromLayout,
 } from '@/lib/domain/subTiers';
 
-test('spacing: evenly from s.0 to s.9, exact tenths, never reaching s+1', () => {
-  assert.deepEqual([0, 1, 2].map(i => rungValue(8, i, 3)), [8, 8.5, 8.9]);
-  assert.deepEqual([0, 1].map(i => rungValue(7, i, 2)), [7, 7.9]);
+test('spacing: equal slices of the score, exact tenths, never reaching s+1', () => {
+  // Two rungs read 7.0 / 7.5, not 7.0 / 7.9: a top rung at .9 reads "almost an 8".
+  assert.deepEqual([0, 1].map(i => rungValue(7, i, 2)), [7, 7.5]);
+  assert.deepEqual([0, 1, 2].map(i => rungValue(8, i, 3)), [8, 8.3, 8.7]);
   assert.equal(rungValue(8, 0, 1), 8);
   const ten = Array.from({ length: MAX_RUNGS }, (_, i) => rungValue(10, i, MAX_RUNGS));
   assert.deepEqual(ten, [10, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9]);
@@ -44,7 +45,7 @@ test('renumbering preserves relative order and keeps the file sparse', () => {
   // Owner adds a rung under the unsorted mass and drops 'low' there.
   const before = { top: 8.9 };
   const next = applyLayout(before, 8, [['top'], ['u1', 'u2'], ['low']]);
-  assert.deepEqual(next, { top: 8.9, u1: 8.5, u2: 8.5 });
+  assert.deepEqual(next, { top: 8.7, u1: 8.3, u2: 8.3 });
   const after = deriveLayout(8, ['top', 'u1', 'u2', 'low'], next);
   assert.deepEqual(after, [['top'], ['u1', 'u2'], ['low']]);
   // Collapsing back to one rung deletes every entry of the score.
@@ -53,13 +54,13 @@ test('renumbering preserves relative order and keeps the file sparse', () => {
 
 test('an empty placeholder rung reserves no value', () => {
   const values = valuesFromLayout(8, [['a'], [], ['b']]);
-  assert.equal(values.get('a'), 8.9);
+  assert.equal(values.get('a'), 8.5);
   assert.equal(values.get('b'), 8);
 });
 
 test('an id listed twice keeps its first rung, and other scores are untouched', () => {
   const next = applyLayout({ other: 7.5 }, 8, [['a'], ['a', 'b']]);
-  assert.deepEqual(next, { other: 7.5, a: 8.9 });
+  assert.deepEqual(next, { other: 7.5, a: 8.5 });
 });
 
 test('more than MAX_RUNGS non-empty rungs is refused', () => {

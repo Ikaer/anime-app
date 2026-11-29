@@ -345,6 +345,7 @@
   "tier.gapChipHint": "Ma note − moyenne {provider}",
   "tier.hoverMine": "moi {score}",
   "tier.rungAddAbove": "Ajouter un cran au-dessus",
+  "tier.rungSplit": "+ cran",
   "tier.rungAddBelow": "Ajouter un cran en dessous",
   "tier.rungDelete": "Supprimer ce cran",
   "tier.rungMax": "{max} crans au maximum par note",

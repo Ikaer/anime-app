@@ -58,9 +58,9 @@ type SubTierStore = Record<string, number>;
     full list and filters client-side, so it has what it needs.
   - **An empty rung is not persisted.** A rung created with « + » lives in client state until a card
     is dropped into it. If it is still empty on reload, it is gone. This is intended, not a bug.
-- **Spacing**: `k` rungs of score `s` get `s + round(9·i/(k−1))/10` for `i = 0…k−1`, so 1 rung is
-  `s.0`; 2 are `.0/.9`; 3 are `.0/.5/.9`; 10 are `.0…​.9`. The bottom rung is always `s.0` and the
-  top always `s.9`, so a value never reaches `s + 1`. The values are spread evenly so they read
+- **Spacing**: `k` rungs of score `s` get `s + round(10·i/k)/10` for `i = 0…k−1`, so 1 rung is
+  `s.0`; 2 are `.0/.5`; 3 are `.0/.3/.7`; 10 are `.0…​.9` — equal slices of the score (changed from a `.0…​.9` spread, whose top rung read 10.9 = "almost the next score"). The bottom rung is always `s.0` and the
+  top at most `s.9`, so a value never reaches `s + 1`. The values are spread evenly so they read
   sensibly if shown.
 - **Sparse on write**: a title resolving to `s.0` has its entry deleted rather than stored.
 - **Off the seven-slice join.** It is read by `/tier` through its own route and never joined onto
@@ -106,7 +106,7 @@ Pure functions in a client-safe `src/lib/domain/subTiers.ts` (`resolveSubTier`, 
 - A score row renders its rungs as **stacked sub-rows under one label**, « 8 » on the left, with thin
   separators. A row with one rung looks exactly like today's.
 - Each rung shows its value small (« 8.5 ») when the score has more than one rung (§9).
-- A quiet **« + »** at the top and bottom edges of each rung, on hover, adds a rung there. A **×** on
+- On hover, a lone rung offers one **« + cran »** button (the new rung goes ABOVE, since unsorted titles sit at the bottom); once split, each rung offers **« +↑ / +↓ »**. A **×** on
   a non-last rung deletes it. A non-empty rung asks for confirmation, stating where its cards go.
 - **Drag and drop is unchanged in spirit**: native HTML5, a rung is a drop target, and the card moves
   optimistically. ⚠️ The score write keeps its revert-on-failure. The layout write needs no revert of
@@ -157,7 +157,7 @@ Pinned in `tests/domain/subTiers.test.ts`, each verified by breaking it:
 - renumbering preserves the relative order of every title of the score;
 - a value whose floor is not the current score resolves to `score.0` (staleness);
 - an absent entry resolves to `score.0`, and a title renumbered to `score.0` has its entry removed;
-- spacing: 3 rungs → `.0/.5/.9`, 10 rungs → `.0…​.9`, no value ever reaches `score + 1`;
+- spacing: 2 rungs → `.0/.5`, 3 rungs → `.0/.3/.7`, 10 rungs → `.0…​.9`, no value ever reaches `score + 1`;
 - a layout id whose effective score differs is ignored and gets no value;
 - rungs are derived from the full list, so filtering the view cannot change them.
 

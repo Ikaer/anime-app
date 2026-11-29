@@ -26,13 +26,15 @@ export type SubTierStore = Record<string, number>;
 export const MAX_RUNGS = 10;
 
 /**
- * The value of rung `i` (0 = bottom) among `k` rungs of `score`: evenly spread
- * from `s.0` to `s.9`, so 3 rungs read `.0/.5/.9`. Computed in tenths, so the
- * result is an exact one-decimal number rather than `8.499999…`.
+ * The value of rung `i` (0 = bottom) among `k` rungs of `score`: the score's
+ * unit divided into `k` equal slices, so 2 rungs read `.0/.5`, 3 read
+ * `.0/.3/.7`, 10 read `.0 … .9`. Not spread to `s.9`: with two rungs that made
+ * the top one read "almost the next score" (10.9), which it is not. Computed in
+ * tenths, so the result is an exact one-decimal number rather than `8.499999…`.
  */
 export function rungValue(score: number, i: number, k: number): number {
   if (k <= 1) return score;
-  const step = Math.round((9 * i) / (k - 1));
+  const step = Math.round((10 * i) / k);
   return (score * 10 + step) / 10;
 }
 

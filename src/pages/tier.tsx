@@ -891,7 +891,13 @@ export default function TierPage() {
                           )}
                           <div className="tier-cards">{cards.map(renderCard)}</div>
                           <div className="rung-ctl">
-                            {(['above', 'below'] as const).map(where => (
+                            {/* One rung: a single « split » button. The new rung
+                                goes ABOVE, since unsorted titles sit at the bottom. */}
+                            {rungs.length === 1 ? (
+                              <button type="button" title={t('tier.rungAddAbove')} onClick={() => addRung(r, j, 'above')}>
+                                {t('tier.rungSplit')}
+                              </button>
+                            ) : (['above', 'below'] as const).map(where => (
                               <button
                                 key={where}
                                 type="button"
