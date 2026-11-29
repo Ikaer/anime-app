@@ -111,6 +111,12 @@ const CHARACTER_FAVORITE_WRITE_MESSAGE =
   "deleteBox's objection rather than addSeedMute's. The owner stars a character on an anime's " +
   "cast section and reviews the registry on /characters.";
 
+const SUB_TIER_WRITE_MESSAGE =
+  "Sub-tiers are the OWNER's hand sort inside a score on /tier. Reading them is fine " +
+  "(getSubTiers), but the sort is durable user data no provider can re-supply, and it is " +
+  "the label any later reco use would be measured against — a model writing it would be " +
+  "marking its own homework, the same reason ratings are read-only.";
+
 const PROFILE_WRITE_MESSAGE =
   "Reco profiles are WRITABLE here — create, edit, attach (2026-11-29, on the owner's request) — " +
   "but never deletable: deleteBox's and deleteGroup's carve-out. A profile re-weights only the " +
@@ -263,6 +269,13 @@ export default defineConfig([
               importNames: ['addCharacterFavorite', 'removeCharacterFavorite'],
               allowTypeImports: true,
               message: CHARACTER_FAVORITE_WRITE_MESSAGE,
+            },
+            {
+              // Sub-tiers: the reader stays open, the writer is the owner's.
+              name: '@/lib/user/subTiers',
+              importNames: ['setSubTierLayout'],
+              allowTypeImports: true,
+              message: SUB_TIER_WRITE_MESSAGE,
             },
           ],
           patterns: [

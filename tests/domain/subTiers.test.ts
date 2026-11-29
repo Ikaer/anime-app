@@ -1,0 +1,69 @@
+/**
+ * Sub-tiers — the decimal rungs inside a score on `/tier`.
+ *
+ * Every rule here fails silently: a wrong rung renders as a card one sub-row
+ * off, with no error anywhere. Verified by breaking each: dropping the floor
+ * check in `resolveSubTier` fails the staleness test, sorting `deriveLayout`
+ * ascending fails the order test, and keeping empty rungs in `valuesFromLayout`
+ * fails the placeholder test.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MAX_RUNGS, applyLayout, deriveLayout, resolveSubTier, rungValue, valuesFromLayout,
+} from '@/lib/domain/subTiers';
+
+test('spacing: evenly from s.0 to s.9, exact tenths, never reaching s+1', () => {
+  assert.deepEqual([0, 1, 2].map(i => rungValue(8, i, 3)), [8, 8.5, 8.9]);
+  assert.deepEqual([0, 1].map(i => rungValue(7, i, 2)), [7, 7.9]);
+  assert.equal(rungValue(8, 0, 1), 8);
+  const ten = Array.from({ length: MAX_RUNGS }, (_, i) => rungValue(10, i, MAX_RUNGS));
+  assert.deepEqual(ten, [10, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9]);
+  for (let k = 1; k <= MAX_RUNGS; k++) {
+    for (let i = 0; i < k; i++) assert.ok(rungValue(8, i, k) < 9);
+  }
+});
+
+test('a value whose floor is not the current score is ignored (re-scored elsewhere)', () => {
+  const store = { a: 8.5 };
+  assert.equal(resolveSubTier('a', 8, store), 8.5);
+  // Re-scored to 9 on SIMKL: lands at the bottom of the 9s, not as an 8.5 among them.
+  assert.equal(resolveSubTier('a', 9, store), 9);
+  assert.equal(resolveSubTier('a', 7, store), 7);
+  // Absent = bare score.
+  assert.equal(resolveSubTier('b', 8, store), 8);
+});
+
+test('layout is derived top rung first, and unsorted titles sit in the bottom rung', () => {
+  const store = { hi: 8.9, mid: 8.5, stale: 9.4 };
+  const layout = deriveLayout(8, ['plain', 'mid', 'hi', 'stale'], store);
+  assert.deepEqual(layout, [['hi'], ['mid'], ['plain', 'stale']]);
+});
+
+test('renumbering preserves relative order and keeps the file sparse', () => {
+  // Owner adds a rung under the unsorted mass and drops 'low' there.
+  const before = { top: 8.9 };
+  const next = applyLayout(before, 8, [['top'], ['u1', 'u2'], ['low']]);
+  assert.deepEqual(next, { top: 8.9, u1: 8.5, u2: 8.5 });
+  const after = deriveLayout(8, ['top', 'u1', 'u2', 'low'], next);
+  assert.deepEqual(after, [['top'], ['u1', 'u2'], ['low']]);
+  // Collapsing back to one rung deletes every entry of the score.
+  assert.deepEqual(applyLayout(next, 8, [['top', 'u1', 'u2', 'low']]), {});
+});
+
+test('an empty placeholder rung reserves no value', () => {
+  const values = valuesFromLayout(8, [['a'], [], ['b']]);
+  assert.equal(values.get('a'), 8.9);
+  assert.equal(values.get('b'), 8);
+});
+
+test('an id listed twice keeps its first rung, and other scores are untouched', () => {
+  const next = applyLayout({ other: 7.5 }, 8, [['a'], ['a', 'b']]);
+  assert.deepEqual(next, { other: 7.5, a: 8.9 });
+});
+
+test('more than MAX_RUNGS non-empty rungs is refused', () => {
+  const layout = Array.from({ length: MAX_RUNGS + 1 }, (_, i) => [`t${i}`]);
+  assert.throws(() => valuesFromLayout(8, layout));
+  assert.doesNotThrow(() => valuesFromLayout(8, [...layout.slice(0, MAX_RUNGS), []]));
+});

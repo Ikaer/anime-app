@@ -16,6 +16,7 @@ import {
 import { useTierUrlState } from '@/hooks';
 import type { TierAxis, TierVersus } from '@/hooks/useTierUrlState';
 import { useT, TranslationKey } from '@/lib/i18n';
+import { MAX_RUNGS, deriveLayout, rungValue, type SubTierStore } from '@/lib/domain/subTiers';
 
 // The rows, the gap arithmetic and the board's status scope live in
 // `domain/tierGap.ts`, shared with the MCP `tier_list` tool so the two cannot
@@ -95,6 +96,14 @@ export default function TierPage() {
   const [failed, setFailed] = useState<Map<string, string>>(new Map());
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  // ---- Sub-tiers: decimal rungs inside a score (docs/subTiers/DESIGN.md). ----
+  // The store as last answered by the server, plus, per score touched this
+  // session, the layout the owner is looking at — it is what carries an EMPTY
+  // rung just added with « + », which the store cannot hold (rungs are derived
+  // from values, and an empty one has none).
+  const [subTiers, setSubTiers] = useState<SubTierStore>({});
+  const [layoutOverrides, setLayoutOverrides] = useState<Map<number, string[][]>>(new Map());
   const [preview, setPreview] = useState<Preview | null>(null);
 
   // ---- Manual auto-scroll while dragging. Native HTML5 drag auto-scroll ----
@@ -180,6 +189,14 @@ export default function TierPage() {
       }
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // Non-fatal: without it every score is one rung, i.e. the board as it was.
+  useEffect(() => {
+    fetch('/api/anime/sub-tiers')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => { if (data?.subTiers) setSubTiers(data.subTiers); })
+      .catch(() => {});
   }, []);
 
   // Base (server-known) effective score per anime; 0 = unrated.
@@ -312,6 +329,19 @@ export default function TierPage() {
   // Within a row, cards sort by gap descending when the chip is on, so the
   // titles you disagree with the crowd about cluster at one end; alphabetical
   // otherwise (and as the tiebreak).
+  const cardCmp = useCallback((a: AnimeRecord, c: AnimeRecord) => {
+    if (showChip) {
+      const ga = gapOf(a.id);
+      const gc = gapOf(c.id);
+      if (ga !== gc) {
+        if (ga === null) return 1;
+        if (gc === null) return -1;
+        return gc - ga;
+      }
+    }
+    return getPrimaryTitle(a, titleLang).localeCompare(getPrimaryTitle(c, titleLang));
+  }, [showChip, gapOf, titleLang]);
+
   const board = useMemo(() => {
     const byRow = new Map<TierRow, AnimeRecord[]>();
     for (const r of rows) byRow.set(r, []);
@@ -321,22 +351,60 @@ export default function TierPage() {
       if (r === null || !byRow.has(r)) tray.push(a);
       else byRow.get(r)!.push(a);
     }
-    const cmp = (a: AnimeRecord, c: AnimeRecord) => {
-      if (showChip) {
-        const ga = gapOf(a.id);
-        const gc = gapOf(c.id);
-        if (ga !== gc) {
-          if (ga === null) return 1;
-          if (gc === null) return -1;
-          return gc - ga;
-        }
-      }
-      return getPrimaryTitle(a, titleLang).localeCompare(getPrimaryTitle(c, titleLang));
-    };
-    for (const list of byRow.values()) list.sort(cmp);
+    for (const list of byRow.values()) list.sort(cardCmp);
     tray.sort((a, c) => getPrimaryTitle(a, titleLang).localeCompare(getPrimaryTitle(c, titleLang)));
     return { byRow, tray };
-  }, [filtered, rows, rowOf, showChip, gapOf, titleLang]);
+  }, [filtered, rows, rowOf, cardCmp, titleLang]);
+
+  // ⚠️ Every title holding each score over the WHOLE list, never `filtered`:
+  // rungs are derived from these, and a layout sent from a filtered view would
+  // leave the hidden cards out of the renumbering.
+  const idsByScore = useMemo(() => {
+    const m = new Map<number, string[]>();
+    for (const a of animes) {
+      if (effIntentOf(a.id)) continue;
+      const s = effScoreOf(a.id);
+      if (s <= 0) continue;
+      const list = m.get(s);
+      if (list) list.push(a.id);
+      else m.set(s, [a.id]);
+    }
+    return m;
+  }, [animes, effScoreOf, effIntentOf]);
+
+  /**
+   * One score's full layout, TOP rung first: this session's override if any,
+   * else derived from the store — then normalized against who actually holds
+   * the score now. A title that left (a reverted or later drag) is dropped; a
+   * title that arrived without being placed falls into the bottom rung, which
+   * is where an unsorted title belongs.
+   */
+  const layoutOf = useCallback((score: number): string[][] => {
+    const ids = idsByScore.get(score) ?? [];
+    const base = layoutOverrides.get(score) ?? deriveLayout(score, ids, subTiers);
+    const holding = new Set(ids);
+    const placed = new Set<string>();
+    const out = base.map(rung => rung.filter(id => {
+      if (!holding.has(id) || placed.has(id)) return false;
+      placed.add(id);
+      return true;
+    }));
+    if (out.length === 0) out.push([]);
+    out[out.length - 1].push(...ids.filter(id => !placed.has(id)));
+    return out;
+  }, [idsByScore, layoutOverrides, subTiers]);
+
+  /** Per score row on `me`: its rungs as visible cards, top rung first. */
+  const rungBoard = useMemo(() => {
+    const m = new Map<number, AnimeRecord[][]>();
+    if (state.by !== 'me') return m;
+    const visible = new Map(filtered.map(a => [a.id, a] as const));
+    for (const s of TIER_SCORES) {
+      m.set(s, layoutOf(s).map(rung =>
+        rung.map(id => visible.get(id)).filter((a): a is AnimeRecord => !!a).sort(cardCmp)));
+    }
+    return m;
+  }, [state.by, filtered, layoutOf, cardCmp]);
 
   // ---- Serial write queue (respects SIMKL's 1 req/s + 20s per-user lock). ----
   const queueRef = useRef<QueueItem[]>([]);
@@ -471,6 +539,67 @@ export default function TierPage() {
     processQueue();
   }, [effIntentOf, effScoreOf, processQueue]);
 
+  // ---- Sub-tier writes. ----
+  // Chained, so two quick drops on one score land in the order they were made:
+  // each PUT carries a FULL layout, and an older one arriving last would undo
+  // the newer. NOT on the score queue — that one waits on SIMKL's write lock,
+  // and this is one local file. `applyLayout`'s comment says why the order
+  // between the two does not matter.
+  const layoutChainRef = useRef<Promise<void>>(Promise.resolve());
+  const sendLayout = useCallback((score: number, layout: string[][]) => {
+    layoutChainRef.current = layoutChainRef.current.then(async () => {
+      try {
+        const res = await fetch(`/api/anime/sub-tiers/${score}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rungs: layout }),
+        });
+        const data = await res.json().catch(() => ({} as any));
+        if (!res.ok || !data.subTiers) throw new Error(data.error || 'failed');
+        setSubTiers(data.subTiers);
+      } catch {
+        setError(t('tier.rungSaveFailed'));
+      }
+    });
+  }, [t]);
+
+  /** Drop a card into rung `index` (0 = top) of `score`, re-scoring it if needed. */
+  const placeInRung = (id: string, score: number, index: number) => {
+    const layout = layoutOf(score).map(rung => rung.filter(x => x !== id));
+    const at = Math.max(0, Math.min(index, layout.length - 1));
+    layout[at] = [...layout[at], id];
+    setLayoutOverrides(prev => new Map(prev).set(score, layout));
+    assignScore(id, score);
+    sendLayout(score, layout);
+  };
+
+  const addRung = (score: number, index: number, where: 'above' | 'below') => {
+    const layout = layoutOf(score);
+    if (layout.length >= MAX_RUNGS) return;
+    layout.splice(where === 'above' ? index : index + 1, 0, []);
+    setLayoutOverrides(prev => new Map(prev).set(score, layout));
+  };
+
+  /** Its cards merge into the rung below, else the one above. */
+  const deleteRung = (score: number, index: number) => {
+    const layout = layoutOf(score);
+    if (layout.length <= 1) return;
+    const moving = layout[index];
+    const target = index < layout.length - 1 ? index + 1 : index - 1;
+    if (moving.length > 0) {
+      // The value the target rung will carry once this one is gone.
+      const k = layout.length - 1;
+      const targetAfter = target > index ? target - 1 : target;
+      const label = rungValue(score, k - 1 - targetAfter, k).toFixed(1);
+      if (!window.confirm(t('tier.rungDeleteConfirm', { count: moving.length, target: label }))) return;
+    }
+    layout[target] = [...layout[target], ...moving];
+    layout.splice(index, 1);
+    setLayoutOverrides(prev => new Map(prev).set(score, layout));
+    // An empty placeholder held no value, so removing it renumbers nothing.
+    if (moving.length > 0) sendLayout(score, layout);
+  };
+
   // ---- Drag & drop (native HTML5 — zero-dep; score is the only persisted state). ----
   const onDragStart = (e: React.DragEvent, id: string) => {
     e.dataTransfer.setData('text/plain', id);
@@ -484,8 +613,18 @@ export default function TierPage() {
     const id = e.dataTransfer.getData('text/plain');
     if (id) {
       if (isIntentRow(row)) assignIntent(id, row);
+      // A score row as a whole (its label) is the BOTTOM rung — where an
+      // unsorted title belongs, and the closest thing to the board as it was.
+      else if (row > 0) placeInRung(id, row, Number.MAX_SAFE_INTEGER);
       else assignScore(id, row);
     }
+    setDraggingId(null);
+  };
+  const onDropToRung = (e: React.DragEvent, score: number, index: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.dataTransfer.getData('text/plain');
+    if (id) placeInRung(id, score, index);
     setDraggingId(null);
   };
   const allowDrop = (e: React.DragEvent) => e.preventDefault();
@@ -738,9 +877,43 @@ export default function TierPage() {
                       </>
                     )}
                   </div>
-                  <div className="tier-cards">
-                    {board.byRow.get(r)!.map(renderCard)}
-                  </div>
+                  {!isIntentRow(r) && rungBoard.has(r) ? (
+                    <div className={`rungs${rungBoard.get(r)!.length > 1 ? ' multi' : ''}`}>
+                      {rungBoard.get(r)!.map((cards, j, rungs) => (
+                        <div
+                          key={j}
+                          className="rung"
+                          onDragOver={allowDrop}
+                          onDrop={(e) => onDropToRung(e, r, j)}
+                        >
+                          {rungs.length > 1 && (
+                            <span className="rung-value">{rungValue(r, rungs.length - 1 - j, rungs.length).toFixed(1)}</span>
+                          )}
+                          <div className="tier-cards">{cards.map(renderCard)}</div>
+                          <div className="rung-ctl">
+                            {(['above', 'below'] as const).map(where => (
+                              <button
+                                key={where}
+                                type="button"
+                                disabled={rungs.length >= MAX_RUNGS}
+                                title={rungs.length >= MAX_RUNGS
+                                  ? t('tier.rungMax', { max: MAX_RUNGS })
+                                  : t(where === 'above' ? 'tier.rungAddAbove' : 'tier.rungAddBelow')}
+                                onClick={() => addRung(r, j, where)}
+                              >{where === 'above' ? '+↑' : '+↓'}</button>
+                            ))}
+                            {rungs.length > 1 && (
+                              <button type="button" title={t('tier.rungDelete')} onClick={() => deleteRung(r, j)}>×</button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="tier-cards">
+                      {board.byRow.get(r)!.map(renderCard)}
+                    </div>
+                  )}
                 </div>
               ))}
 
@@ -799,6 +972,25 @@ export default function TierPage() {
         .tier-num { font-size: 1.6rem; font-weight: 800; line-height: 1; }
         .tier-word { font-size: 0.7rem; opacity: 0.9; text-align: center; }
         .tier-cards { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; flex: 1 1 auto; align-content: flex-start; }
+
+        /* Sub-tiers: the rungs of one score stacked under its single label. A
+           one-rung row carries no value tag and no separator, so it looks like
+           the board before rungs existed; the controls appear on hover. */
+        .rungs { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+        .rung { display: flex; align-items: stretch; flex: 1 1 auto; min-height: 48px; }
+        .rungs.multi .rung + .rung { border-top: 1px dashed var(--border-color); }
+        /* Top-anchored: a 180-card rung is many lines tall, and a centred tag
+           sits off-screen while the rung's top edge is what you are looking at. */
+        .rung-value { flex: 0 0 auto; align-self: flex-start; padding: 10px 2px 0 8px; font-size: 0.75rem;
+          font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+        .rung-ctl { flex: 0 0 auto; align-self: flex-start; display: flex; align-items: center; gap: 2px; padding: 8px 6px 0;
+          opacity: 0; transition: opacity 0.12s; }
+        .rung:hover .rung-ctl { opacity: 1; }
+        .rung-ctl button { background: var(--bg-secondary, #33373d); color: var(--text-primary);
+          border: 1px solid var(--border-color); border-radius: 4px; font-size: 0.7rem; line-height: 1;
+          padding: 3px 5px; cursor: pointer; }
+        .rung-ctl button:hover:not(:disabled) { border-color: var(--accent-primary, #3b82f6); }
+        .rung-ctl button:disabled { opacity: 0.4; cursor: default; }
 
         /* The two intent rows are not part of the 10→1 ladder, so they are set
            off from it rather than continuing it: a gap above the first one and a
