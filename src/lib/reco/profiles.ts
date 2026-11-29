@@ -15,10 +15,11 @@
  * ⚠️ **Durable user data.** No provider can re-supply a hand-tuned weighting.
  * It is in CLAUDE.md's "costs that are real" list, not the reprocess-freely one.
  *
- * ⚠️ **Readable from the MCP surface, never writable** — every writer here is
- * blocked by name in `eslint.config.mjs`. A profile silently changes every
- * ranking that follows, so a model able to set one would be tuning the answer
- * it is about to give (DESIGN §9).
+ * ⚠️ **The MCP can create, edit and attach, never delete** (opened 2026-11-29
+ * on the owner's request, reversing DESIGN §9): a profile re-weights only the
+ * boxes attached to it and is visible on /profiles, so every MCP write reports
+ * the boxes it moves and a preview against `Défaut` (`mcp/tools.ts`).
+ * `deleteProfile` stays blocked by name in `eslint.config.mjs`.
  *
  * Server-only (uses `fs` via `jsonStore`), and listed as such in the eslint
  * client-safety block.

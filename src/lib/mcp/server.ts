@@ -23,6 +23,7 @@ import {
   getAnime, listAnime, listGenres, myStats, recommend, searchAnime, similarTo, tierList,
   listBoxes, boxCandidates, getBoxDetail, createBoxTool, editBox,
   listGroups, createGroupTool, editGroup, MCP_SORT_KEYS,
+  listProfiles, createProfileTool, editProfileTool, setBoxProfileTool,
 } from '@/lib/mcp/tools';
 import { STATS_DIMENSIONS, type StatsDimension } from '@/lib/domain/stats';
 import { getTitleLanguage } from '@/lib/config/settings';
@@ -50,8 +51,9 @@ const BOX_PROFILE_NOTE =
   'by it: `matched` may then carry staff craft families (staffDirector, staffWriting, ' +
   'staffCharaDesign, staffAnimation, staffArt, staffMusic, staffSound, staffOriginal) whose ' +
   'values are people\'s names. Such a hit means "more work by a person credited in that craft ' +
-  'on this box" — the owner\'s chosen weighting, not evidence of what the box is about. You ' +
-  'can read a profile but not create, edit or attach one.';
+  'on this box" — the owner\'s chosen weighting, not evidence of what the box is about. ' +
+  'Profiles are listed by list_profiles and changed with create_profile / edit_profile / ' +
+  'set_box_profile, on the owner\'s request only.';
 
 /** MCP wants tool output as text content; compact JSON, indentation is tokens. */
 function json(value: unknown) {
@@ -79,8 +81,10 @@ export function buildServer(): McpServer {
         '(list_boxes / get_box / box_candidates / create_box / edit_box, plus list_groups / '  +
         'create_group / edit_group): hand-drawn taste axes over ' +
         'titles the owner has watched, like "made me cry" or "watch it for the animation". ' +
-        'Helping name and fill those is what this server is open for; boxes cannot be ' +
-        'deleted through it.',
+        'Helping name and fill those is what this server is open for. RECO PROFILES are ' +
+        'writable too (list_profiles / create_profile / edit_profile / set_box_profile): ' +
+        'weightings that re-rank only the boxes they are attached to; change them only when ' +
+        'the owner asks. Nothing can be deleted through this server.',
     }
   );
 
@@ -564,6 +568,113 @@ export function buildServer(): McpServer {
         { add, remove, exclude, unexclude, declare, undeclare, name, emoji, description },
         titleLang
       );
+      if (!result.found) return { ...json({ error: result.error }), isError: true };
+      return json(result);
+    }
+  );
+
+  // --- Reco profiles: create, edit, attach — never delete ------------------
+  const weightMap = z.record(z.string(), z.number());
+
+  server.registerTool(
+    'list_profiles',
+    {
+      title: 'List reco profiles',
+      description:
+        'The owner\'s reco profiles: named weightings a box can point at to re-weight ITS ' +
+        'rankings (the box\'s recos tab and get_box / box_candidates) — and nothing else; no ' +
+        'profile touches « Pour toi », the « Recommandé » mark or any score. `weights` is ' +
+        'SPARSE: an absent field inherits the ranker\'s own default. `usedBy` names the boxes ' +
+        'each one re-ranks. `fields` is the vocabulary a profile can hold, with each field\'s ' +
+        'bounds and its default on the recos tab — read it before setting a weight, so you know ' +
+        'the scale you are moving. Staff craft families (staffDirector, staffMusic…) retrieve ' +
+        '"more by the people credited in that craft on this box": on a small box that is more ' +
+        'of the same people, not an axis learned.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async () => json(listProfiles())
+  );
+
+  server.registerTool(
+    'create_profile',
+    {
+      title: 'Create a reco profile',
+      description:
+        'Create a named weighting. Only on the owner\'s explicit request — a profile is their ' +
+        'tuning, so do not create one to support an answer you are about to give. It is ' +
+        'attached to nothing, so it re-ranks nothing until set_box_profile. Set only the ' +
+        'fields that matter (sparse): every field left out keeps inheriting the default, which ' +
+        'is what you want. Known pitfalls, measured: `popularity` near -1 rewards obscurity so ' +
+        'hard it outweighs every match (a 63-member OVA wins); setting both crowd sources to 0 ' +
+        'lets the whole catalog in, specials included, with nothing vouching for quality — keep ' +
+        '`communityScore` up when you do; several staff families at once dilute each other. ' +
+        'Unknown fields come back in `rejected` and out-of-bounds values in `clamped`, so CHECK ' +
+        'both.',
+      inputSchema: {
+        name: z.string().min(1).describe('Profile name, in the owner\'s words.'),
+        weights: weightMap.optional().describe('Field -> weight, only the fields to change. See list_profiles `fields`.'),
+        emoji: z.string().max(4).optional().describe('Optional icon.'),
+        description: z.string().optional().describe('What the weighting is for, in the owner\'s words. Do not invent one.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ name, weights, emoji, description }) => json(createProfileTool(name, weights, emoji, description))
+  );
+
+  server.registerTool(
+    'edit_profile',
+    {
+      title: 'Edit a reco profile',
+      description:
+        'Change a profile\'s weights, name, icon or description. Only on the owner\'s explicit ' +
+        'request. Incremental: `set` writes the given fields, `reset` deletes fields so they ' +
+        'inherit the default again — never write a default value to mean "reset", it freezes ' +
+        'one ranker\'s default into the profile. IMPORTANT: a profile is shared, so an edit ' +
+        're-ranks EVERY box in `usedBy`, not only the one you are working on — say which ones ' +
+        'moved. The result carries `before` (the weights you replaced) and `preview`: the top ' +
+        'of a box\'s recos tab with the new weights, each title placed against `Défaut` ' +
+        '(`new`, `up N`, `down N`, `same`). Report the preview rather than claiming the change ' +
+        'worked; if many rows are `new` and obscure, the weighting is probably too strong. ' +
+        'Unknown fields come back in `rejected`, out-of-bounds values in `clamped`. There is ' +
+        'no delete — the owner does that in the app.',
+      inputSchema: {
+        profileId: z.string().describe('Profile id from list_profiles.'),
+        set: weightMap.optional().describe('Field -> weight to write.'),
+        reset: z.array(z.string()).optional().describe('Fields to remove, so they inherit the default.'),
+        name: z.string().min(1).optional().describe('New name.'),
+        emoji: z.string().max(4).optional().describe('New icon.'),
+        description: z.string().optional().describe('New description; an empty string clears it. Overwrites the owner\'s words — only on request.'),
+        previewBoxId: z.string().optional().describe('Box to preview on; defaults to the first box in `usedBy`.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ profileId, set, reset, name, emoji, description, previewBoxId }) => {
+      const result = await editProfileTool(profileId, { set, reset, name, emoji, description, previewBoxId }, titleLang);
+      if (!result.found) return { ...json({ error: result.error }), isError: true };
+      return json(result);
+    }
+  );
+
+  server.registerTool(
+    'set_box_profile',
+    {
+      title: 'Attach a reco profile to a box',
+      description:
+        'Point a box at a profile, or pass `profileId: null` to detach it. Only on the owner\'s ' +
+        'explicit request. It re-weights that box\'s recos tab and its candidates, and nothing ' +
+        'else. With a profile attached, the recos tab also lets the CATALOG into its pool ' +
+        '(not only the crowd\'s neighbours), so a profile with weak crowd weights changes the ' +
+        'list a lot. `previous` is what was attached before, so the change can be undone; ' +
+        '`preview` is the recos tab\'s new top against `Défaut` — report it.',
+      inputSchema: {
+        boxId: z.string().describe('Box id from list_boxes.'),
+        profileId: z.string().nullable().describe('Profile id from list_profiles, or null to detach.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ boxId, profileId }) => {
+      const result = await setBoxProfileTool(boxId, profileId, titleLang);
       if (!result.found) return { ...json({ error: result.error }), isError: true };
       return json(result);
     }

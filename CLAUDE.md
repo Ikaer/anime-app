@@ -1617,11 +1617,12 @@ genres.
 ### MCP — the store as a read-only tool surface
 
 `POST /api/anime/mcp` ([mcp.ts](src/pages/api/anime/mcp.ts)) exposes the local record to an MCP
-client (`claude mcp add --transport http anime-tracker http://<host>:12350/api/anime/mcp`). Sixteen
+client (`claude mcp add --transport http anime-tracker http://<host>:12350/api/anime/mcp`). Twenty
 tools, in [mcp/server.ts](src/lib/mcp/server.ts) (schemas) over [mcp/tools.ts](src/lib/mcp/tools.ts)
 (handlers): `search_anime`, `get_anime`, `list_anime`, `list_genres`, `my_stats`, `recommend`,
 `similar_to`, `tier_list`, plus the box and group tools — `list_boxes`, `get_box`,
-`box_candidates`, `create_box`, `edit_box`, `list_groups`, `create_group`, `edit_group`.
+`box_candidates`, `create_box`, `edit_box`, `list_groups`, `create_group`, `edit_group`, and the
+profile tools `list_profiles`, `create_profile`, `edit_profile`, `set_box_profile`.
 
 ⚠️ **`get_box` is the one to start from when proposing**, not `box_candidates`: it returns the
 box's UNITS, its « écartés », the composition block and the ranking in ONE call, because a
@@ -1631,7 +1632,7 @@ composition is what says whether the ranking below it is strong (content axis) o
 axis). Its `suggestedGroups` names the provider franchises a box is over-counting with no
 regroupement collapsing them — the group nudge in tool form.
 
-- **Read-only about the RECORD, enforced — with exactly one carve-out: boxes.** A *second* `files`
+- **Read-only about the RECORD, enforced — with three named carve-outs: boxes, groups, profiles.** A *second* `files`
   block in [eslint.config.mjs](eslint.config.mjs) fails the build when anything under
   `src/lib/mcp/**` or `api/anime/mcp.ts` imports a write path — the same posture as the
   client-safety guard below, not a convention. **Ratings, statuses, hides and syncs stay
@@ -1655,16 +1656,28 @@ regroupement collapsing them — the group nudge in tool form.
   ⚠️ **`deleteGroup` stays blocked by name**, `deleteBox`'s carve-out in the same shape and for
   the same reason: creating and editing are proposals the owner reads, deleting is a loss of
   labeling that exists in exactly one place.
-- **Reco profiles are READABLE, never writable** (docs/recoProfiles/DESIGN.md §9), and the boxes
-  carve-out is deliberately not precedent: a profile silently re-weights every ranking that
-  follows, so a model able to set one would be tuning the answer it is about to give —
-  `addSeedMute`'s objection. `createProfile` / `updateProfile` / `deleteProfile` are blocked by
-  name, and so is `setBoxProfile` — which lives in the otherwise-importable `boxes.ts` and is a
-  separate function from `updateBox` precisely so it CAN be named there. What the tools DO with
-  one: `box_candidates` and `get_box` rank through the box's attached profile and return it as
-  `profile` (id, name, the sparse weights), and their descriptions say a craft-family hit in
-  `matched` is "more by this person", the owner's weighting — not evidence of what the box is
-  about. Stated rather than applied silently, for `projectWhy`'s reason.
+- **Reco profiles are the THIRD writable surface** (opened 2026-11-29 on the owner's request,
+  reversing docs/recoProfiles/DESIGN.md §9): `list_profiles`, `create_profile`, `edit_profile`,
+  `set_box_profile`. The §9 objection — "a model able to set one would be tuning the answer it is
+  about to give" — was weighed against three facts and lost: a profile re-weights ONLY the boxes
+  attached to it (never « Pour toi », the « Recommandé » mark or a score), it is a named object the
+  owner sees on `/profiles` and on the box, and it is not evaluation data (no harness grades on
+  it), so it lacks both what makes a seed mute dangerous (an invisible subtraction) and what makes
+  a score untouchable (ground truth). What replaces the block is DISCLOSURE on every write:
+  `usedBy` names the boxes an edit re-ranks, `edit_profile` returns `before`, `set_box_profile`
+  returns `previous` (so either can be undone), and both return `preview` — the box recos tab's top
+  10 ranked through `previewProfile` against the same tab with no profile, each row tagged
+  `new` / `up N` / `down N` / `same`, the profile page's "against Défaut" framing. That preview
+  reaches the network (MAL + AniList crowd edges, cached per anchor), `similar_to`'s cost.
+  `edit_profile` is INCREMENTAL (`set` / `reset`), never a replacement, `edit_box`'s reason; and
+  ⚠️ `reset` DELETES the key (`resetProfileField`) — writing a base value to mean "default" would
+  freeze one ranker's base into the map. The tool descriptions say to write only on the owner's
+  explicit request and name the measured pitfalls (`popularity` near -1 rewarding obscurity
+  outright; both crowd sources at 0 letting the whole catalog in with nothing vouching for
+  quality) — that discipline is the model's, not the build's, and is the accepted trade.
+  ⚠️ **`deleteProfile` stays blocked by name**, `deleteBox`'s carve-out. `get_box` /
+  `box_candidates` still rank through the attached profile and return it as `profile`, and a
+  craft-family hit in `matched` still means "more by this person", not evidence of the axis.
 - **The tools are thin adapters over the existing domain functions**, never a second
   implementation: `searchCatalog`, `computeStats`, `computeFeed`, `loadSimilarTo`,
   `applyNarrowingFilters`, `sortAnimeRecords`, `tierGap.ts`. A tool needing new behaviour gets it

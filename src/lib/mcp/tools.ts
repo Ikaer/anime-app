@@ -48,14 +48,21 @@ import {
 import { projectCard, projectDetail, type McpAnimeCard, type McpAnimeDetail } from '@/lib/mcp/project';
 import {
   getBoxes, getBox, createBox, updateBox, setBoxMembers, rankBoxCandidates,
-  editBoxExcluded, editBoxGroups, BOX_TAG_MIN_RANK,
+  editBoxExcluded, editBoxGroups, setBoxProfile, BOX_TAG_MIN_RANK,
 } from '@/lib/reco/boxes';
 import {
   getGroups, getGroup, createGroup, updateGroup, editGroupMembers,
 } from '@/lib/reco/groups';
 // Readers only — the profile writers and `setBoxProfile` are blocked by name.
-import { getBoxProfile } from '@/lib/reco/profiles';
-import type { RecoProfile } from '@/lib/reco/profileWeights';
+import { getBoxProfile, getProfiles, getProfile, boxesUsingProfile, createProfile, updateProfile } from '@/lib/reco/profiles';
+import {
+  sanitizeProfileWeights, isProfileField, profileFieldBounds, setProfileField, resetProfileField,
+  type RecoProfile, type ProfileField, type ProfileWeights,
+} from '@/lib/reco/profileWeights';
+import { previewProfile } from '@/lib/reco/profilePreview';
+import { shiftsAgainst, tunesNothing, type RankShift } from '@/lib/reco/profileBaseline';
+import { SOURCE_META, ANCHORED_WEIGHTS } from '@/lib/reco/weights';
+import { STAFF_FAMILIES } from '@/lib/reco/staffFields';
 import { resolveBoxUnits, faceUnits, groupsPresentIn } from '@/lib/domain/boxUnits';
 import { buildBoxComposition, type BoxComposition } from '@/lib/domain/boxComposition';
 import { getFranchiseIndex } from '@/lib/domain/franchise';
@@ -1056,7 +1063,7 @@ export function listBoxes(titleLang: TitleLanguage): { boxes: McpBox[] } {
  * Stated in the result rather than applied silently: a profile re-weights the
  * ranking — a `staffDirector` line in `matched` exists only because of it — and
  * a model reading the order as the app's default weighting would explain it
- * wrong. Read-only: the MCP cannot create, edit or attach one.
+ * wrong. Writable through create_profile / edit_profile / set_box_profile.
  */
 export interface McpBoxProfile {
   id: string;
@@ -1486,5 +1493,234 @@ export function editGroup(
     added: add,
     removed: remove,
     rejected,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reco profiles — the THIRD writable surface (create, edit, attach; never delete)
+// ---------------------------------------------------------------------------
+
+/**
+ * Why profiles were opened (2026-11-29), and why it is not the seed mutes'
+ * case: a profile re-weights ONLY the boxes it is attached to — never « Pour
+ * toi », the « Recommandé » mark or a score — it is a named object the owner
+ * sees on /profiles and on the box itself, and it is not evaluation data (no
+ * harness grades on it, so "marking its own homework" does not apply). The
+ * blast radius is stated on every write instead: `usedBy` names the boxes that
+ * re-rank, and `preview` shows what the box's recos tab now ranks against
+ * `Défaut`, the profile page's own framing. `deleteProfile` stays blocked by
+ * name — `deleteBox`'s and `deleteGroup`'s carve-out.
+ */
+
+/** Rows of the preview shown on a write — the recos tab's head, not the whole pool. */
+const PROFILE_PREVIEW_ROWS = 10;
+
+export interface McpProfile {
+  id: string;
+  name: string;
+  emoji?: string;
+  description?: string;
+  /** SPARSE: only the fields the owner (or a tool) set. An absent field inherits each ranker's base. */
+  weights: ProfileWeights;
+  /** Every box ranking with it — the blast radius of an edit. */
+  usedBy: { id: string; name: string }[];
+}
+
+function projectProfile(p: RecoProfile): McpProfile {
+  return {
+    id: p.id,
+    name: p.name,
+    ...(p.emoji ? { emoji: p.emoji } : {}),
+    ...(p.description ? { description: p.description } : {}),
+    weights: p.weights,
+    usedBy: boxesUsingProfile(p.id).map(b => ({ id: b.id, name: b.name })),
+  };
+}
+
+/**
+ * The vocabulary a profile may hold, with each field's bounds and what an
+ * untouched field resolves to on the box recos tab — so a model sets a weight
+ * knowing what it replaces, instead of guessing a scale.
+ */
+export function profileFieldCatalog(): { field: ProfileField; min: number; max: number; recosTabDefault: number }[] {
+  const fields: ProfileField[] = [...SOURCE_META.map(m => m.source), ...STAFF_FAMILIES];
+  return fields.map(field => ({
+    field,
+    ...profileFieldBounds(field),
+    recosTabDefault: (ANCHORED_WEIGHTS as Record<string, number>)[field] ?? 0,
+  }));
+}
+
+export function listProfiles(): { profiles: McpProfile[]; fields: ReturnType<typeof profileFieldCatalog> } {
+  return { profiles: getProfiles().map(projectProfile), fields: profileFieldCatalog() };
+}
+
+/** Split a raw weight map into what the store will hold, what it refused, and what it clamped. */
+function checkWeights(raw: Record<string, number> | undefined): { weights: ProfileWeights; rejected: string[]; clamped: string[] } {
+  const weights = sanitizeProfileWeights(raw ?? {});
+  const rejected = Object.keys(raw ?? {}).filter(k => !(k in weights));
+  const clamped = Object.entries(weights)
+    .filter(([k, v]) => raw !== undefined && raw[k] !== v)
+    .map(([k, v]) => k + ' -> ' + v);
+  return { weights, rejected, clamped };
+}
+
+export interface McpProfilePreviewRow {
+  id: string;
+  title: string;
+  /** The owner's status, when they have one — the recos tab keeps seen titles in. */
+  status?: string;
+  /** Against the same box ranked with no profile (`Défaut`): `new`, `same`, `up N` or `down N`. */
+  shift: string;
+}
+
+export interface McpProfilePreview {
+  boxId: string;
+  /** True when the weighting resolves to exactly `Défaut` on this tab — the list then says nothing. */
+  tunesNothing: boolean;
+  /** The recos tab's head with this profile, each row placed against `Défaut`. */
+  top: McpProfilePreviewRow[];
+  /** How many of `top` are not in `Défaut`'s head at all. */
+  newInTop: number;
+}
+
+const shiftLabel = (s: RankShift): string =>
+  s.kind === 'up' || s.kind === 'down' ? s.kind + ' ' + s.by : s.kind;
+
+/**
+ * What the box's recos tab now ranks — `previewProfile` on the `anchored` pool,
+ * the call the profile page makes, once with the weights and once with none.
+ * Reaches the network (MAL + AniList crowd edges, cached per anchor for the
+ * process), like `similar_to`. A failure is reported, never thrown: the write
+ * has already landed.
+ */
+async function previewForBox(
+  boxId: string,
+  weights: ProfileWeights,
+  titleLang: TitleLanguage,
+): Promise<McpProfilePreview | { boxId: string; error: string }> {
+  const box = getBox(boxId);
+  if (!box) return { boxId, error: 'box not found' };
+  try {
+    const common = { box, pool: 'anchored' as const, limit: PROFILE_PREVIEW_ROWS, lang: 'fr' as Lang, titleLang };
+    // Sequential: both share the per-anchor edge cache, so the second is local.
+    const withProfile = await previewProfile({ ...common, weights });
+    const baseline = await previewProfile({ ...common, weights: {} });
+    const shifts = shiftsAgainst(withProfile.items, baseline.items);
+    const top = withProfile.items.map((item, i): McpProfilePreviewRow => ({
+      id: item.row.id,
+      title: item.row.title,
+      ...(item.row.status ? { status: item.row.status } : {}),
+      shift: shiftLabel(shifts[i]),
+    }));
+    return {
+      boxId,
+      tunesNothing: tunesNothing(ANCHORED_WEIGHTS, weights),
+      top,
+      newInTop: top.filter(r => r.shift === 'new').length,
+    };
+  } catch (error) {
+    return { boxId, error: error instanceof Error ? error.message : 'preview failed' };
+  }
+}
+
+/** Create a profile. Attached to nothing yet, so it re-ranks nothing until `set_box_profile`. */
+export function createProfileTool(
+  name: string,
+  weights: Record<string, number> | undefined,
+  emoji: string | undefined,
+  description: string | undefined,
+): { profile: McpProfile; rejected: string[]; clamped: string[] } {
+  const checked = checkWeights(weights);
+  const created = createProfile(name, { emoji, description, weights: checked.weights });
+  return { profile: projectProfile(created), rejected: checked.rejected, clamped: checked.clamped };
+}
+
+/**
+ * Edit a profile. `set` and `reset` are INCREMENTAL — `edit_box`'s reason: a
+ * full replacement from a stale `list_profiles` snapshot would silently undo
+ * whatever the owner moved on the page since. `reset` deletes the key, so the
+ * field goes back to inheriting each ranker's base (`resetProfileField`'s
+ * rule) — writing a base value to mean "default" would freeze one ranker's base
+ * into the map.
+ */
+export async function editProfileTool(
+  profileId: string,
+  patch: {
+    set?: Record<string, number>;
+    reset?: string[];
+    name?: string;
+    emoji?: string;
+    description?: string;
+    previewBoxId?: string;
+  },
+  titleLang: TitleLanguage,
+): Promise<{ found: false; error: string } | {
+  found: true;
+  profile: McpProfile;
+  before: ProfileWeights;
+  rejected: string[];
+  clamped: string[];
+  preview?: McpProfilePreview | { boxId: string; error: string };
+}> {
+  const current = getProfile(profileId);
+  if (!current) return { found: false, error: 'No profile with id "' + profileId + '". Call list_profiles.' };
+
+  // A copy: `getProfile` hands back the parsed store object (jsonStore's shared-reference contract).
+  const before: ProfileWeights = { ...current.weights };
+  const checked = checkWeights(patch.set);
+  const rejected = [...checked.rejected];
+  let weights: ProfileWeights = before;
+  for (const [field, value] of Object.entries(checked.weights) as [ProfileField, number][]) {
+    weights = setProfileField(weights, field, value);
+  }
+  for (const field of patch.reset ?? []) {
+    if (isProfileField(field)) weights = resetProfileField(weights, field);
+    else rejected.push(field);
+  }
+
+  const updated = updateProfile(profileId, {
+    name: patch.name,
+    emoji: patch.emoji,
+    description: patch.description,
+    weights,
+  })!;
+  const profile = projectProfile(updated);
+  const previewBox = patch.previewBoxId ?? profile.usedBy[0]?.id;
+  return {
+    found: true,
+    profile,
+    before,
+    rejected,
+    clamped: checked.clamped,
+    ...(previewBox ? { preview: await previewForBox(previewBox, updated.weights, titleLang) } : {}),
+  };
+}
+
+/** Attach a profile to a box, or detach with `null`. Re-ranks that box's recos tab and its candidates. */
+export async function setBoxProfileTool(
+  boxId: string,
+  profileId: string | null,
+  titleLang: TitleLanguage,
+): Promise<{ found: false; error: string } | {
+  found: true;
+  boxId: string;
+  previous: string | null;
+  profile: McpProfile | null;
+  preview: McpProfilePreview | { boxId: string; error: string };
+}> {
+  const box = getBox(boxId);
+  if (!box) return { found: false, error: 'No box with id "' + boxId + '". Call list_boxes.' };
+  const profile = profileId ? getProfile(profileId) : undefined;
+  if (profileId && !profile) return { found: false, error: 'No profile with id "' + profileId + '". Call list_profiles.' };
+
+  const previous = getBoxProfile(box)?.id ?? null;
+  setBoxProfile(boxId, profileId);
+  return {
+    found: true,
+    boxId,
+    previous,
+    profile: profile ? projectProfile(profile) : null,
+    preview: await previewForBox(boxId, profile?.weights ?? {}, titleLang),
   };
 }

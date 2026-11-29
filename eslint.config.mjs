@@ -112,13 +112,11 @@ const CHARACTER_FAVORITE_WRITE_MESSAGE =
   "cast section and reviews the registry on /characters.";
 
 const PROFILE_WRITE_MESSAGE =
-  "Reco profiles are READABLE here, never writable (docs/recoProfiles/DESIGN.md §9). The boxes " +
-  "carve-out is not precedent: a box is a named object the owner sees on /boxes, while a profile " +
-  "is a weighting that silently changes every ranking that follows — so a model able to create, " +
-  "edit or attach one would be tuning the answer it is about to give, addSeedMute's objection " +
-  "and a sharper one. Reading a profile (to explain a ranking, or to suggest a weighting in " +
-  "prose) is fine: getProfiles / getProfile / getBoxProfile / boxesUsingProfile. The owner " +
-  "tunes and attaches profiles in the app.";
+  "Reco profiles are WRITABLE here — create, edit, attach (2026-11-29, on the owner's request) — " +
+  "but never deletable: deleteBox's and deleteGroup's carve-out. A profile re-weights only the " +
+  "boxes it is attached to, is a named object the owner sees on /profiles, and is not evaluation " +
+  "data, so unlike a seed mute it can be proposed and shown; deleting one throws away a hand " +
+  "tuning that exists in exactly one place. The owner deletes profiles in the app.";
 
 const READ_ONLY_MESSAGE =
   'The MCP surface is read-only: it exists so a model can ASK about the local record, ' +
@@ -213,20 +211,11 @@ export default defineConfig([
               message: BOX_WRITE_MESSAGE,
             },
             {
-              // ⚠️ `setBoxProfile` lives in the importable `boxes.ts`, so the
-              // profile block below would not reach it on its own. It is a
-              // separate function from `updateBox` precisely so it can be named
-              // here: attaching a profile re-weights the box's rankings.
-              name: '@/lib/reco/boxes',
-              importNames: ['setBoxProfile'],
-              allowTypeImports: true,
-              message: PROFILE_WRITE_MESSAGE,
-            },
-            {
-              // Reco profiles: readers open, writers blocked by name — the
-              // seed-mute shape, for the seed-mute reason.
+              // Reco profiles: the THIRD writable surface. Create, edit and
+              // attach (`setBoxProfile`, in the importable `boxes.ts`) are open;
+              // the delete stays blocked by name, `deleteBox`'s shape.
               name: '@/lib/reco/profiles',
-              importNames: ['createProfile', 'updateProfile', 'deleteProfile'],
+              importNames: ['deleteProfile'],
               allowTypeImports: true,
               message: PROFILE_WRITE_MESSAGE,
             },

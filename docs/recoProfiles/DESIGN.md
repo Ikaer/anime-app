@@ -514,6 +514,13 @@ can explain a ranking, or suggest a weighting in prose) is fine and useful; add 
 writers to the `importNames` block in `eslint.config.mjs` alongside `deleteBox`, `addSeedMute`
 and `removeSeedMute` — a named exception with a stated reason, never a widened pattern.
 
+> **Superseded 2026-11-29, on the owner's request.** Create, edit and attach are now MCP tools
+> (`create_profile` / `edit_profile` / `set_box_profile`); `deleteProfile` stays blocked. The
+> objection above was weighed against what it overstated: a profile re-weights only the boxes it
+> is attached to, never "every ranking that follows", and it is not evaluation data. Disclosure
+> replaces the block — every write names the boxes it moves and previews the recos tab against
+> `Défaut`. See the MCP section of CLAUDE.md.
+
 ---
 
 ## 10. Out of scope, deliberately
