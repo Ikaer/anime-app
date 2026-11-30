@@ -684,11 +684,13 @@ export default function TierPage() {
             title={t('tier.gapChipHint', { provider: vsProvider === 'anilist' ? 'AniList' : 'MAL' })}
           >{gap === 0 ? '=' : gap > 0 ? `+${gap}` : `−${-gap}`}</span>
         )}
-        {/* Same tab like every in-app link, so back returns to the board; a
-            middle-click still opens a new one. */}
+        {/* New tab, on the owner's request (2026-11-30): the one in-app link
+            that does — the board's scroll position and filters survive. */}
         <Link
           className="detail-link"
           href={`/anime/${a.id}`}
+          target="_blank"
+          rel="noopener"
           draggable={false}
           onClick={(e) => e.stopPropagation()}
           title={t('table.localInfo')}
