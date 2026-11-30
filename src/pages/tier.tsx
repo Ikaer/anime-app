@@ -194,16 +194,21 @@ export default function TierPage() {
 
   // « Franchises dispersées »: franchise keys, grouped server-side over the whole
   // catalog (the board's own rows would split S1/S3 around an unwatched S2).
-  // Fetched only once the toggle is first used; non-fatal — without it the
-  // toggle simply finds nothing.
+  // Also drives the hover highlight, so it is fetched on mount (a few hundred
+  // ids). Non-fatal — without it the toggle finds nothing and hover lights nothing.
   const [franchiseKeys, setFranchiseKeys] = useState<Record<string, string> | null>(null);
   useEffect(() => {
-    if (!state.spread || franchiseKeys) return;
+    if (franchiseKeys) return;
     fetch('/api/anime/franchise-keys')
       .then(r => (r.ok ? r.json() : null))
       .then(data => setFranchiseKeys(data?.keys ?? {}))
       .catch(() => setFranchiseKeys({}));
-  }, [state.spread, franchiseKeys]);
+  }, [franchiseKeys]);
+
+  // Franchise of the hovered card: its siblings get outlined wherever they sit on
+  // the board. Kept through a drag (mouse events stop firing during a native
+  // drag), so the target row can be picked with the siblings in view.
+  const [hoverKey, setHoverKey] = useState<string | null>(null);
 
   // Non-fatal: without it every score is one rung, i.e. the board as it was.
   useEffect(() => {
@@ -639,7 +644,7 @@ export default function TierPage() {
     setDraggingId(id);
     setPreview(null);
   };
-  const onDragEnd = () => setDraggingId(null);
+  const onDragEnd = () => { setDraggingId(null); setHoverKey(null); };
   const onDropTo = (e: React.DragEvent, row: TierRow) => {
     e.preventDefault();
     const id = e.dataTransfer.getData('text/plain');
@@ -698,12 +703,12 @@ export default function TierPage() {
     return (
       <div
         key={a.id}
-        className={`card ${draggingId === a.id ? 'dragging' : ''} ${fail ? 'failed' : ''} ${readOnly ? 'readonly' : ''}`}
+        className={`card ${draggingId === a.id ? 'dragging' : ''} ${fail ? 'failed' : ''} ${readOnly ? 'readonly' : ''} ${hoverKey && franchiseKeys?.[a.id] === hoverKey ? 'fr-sib' : ''}`}
         draggable={!readOnly}
         onDragStart={readOnly ? undefined : (e) => onDragStart(e, a.id)}
         onDragEnd={readOnly ? undefined : onDragEnd}
-        onMouseEnter={(e) => onCardEnter(e, a)}
-        onMouseLeave={onCardLeave}
+        onMouseEnter={(e) => { setHoverKey(franchiseKeys?.[a.id] ?? null); onCardEnter(e, a); }}
+        onMouseLeave={() => { if (draggingId === null) setHoverKey(null); onCardLeave(); }}
         title={getPrimaryTitle(a, titleLang)}
         style={{ width: thumbW, height: thumbH }}
       >
@@ -1069,6 +1074,7 @@ export default function TierPage() {
           cursor: grab; background: var(--bg-secondary, #222); border: 1px solid transparent; }
         .board .card img { object-fit: cover; display: block; }
         .board .card.dragging { opacity: 0.4; }
+        .board .card.fr-sib { border-color: #fbbf24; box-shadow: 0 0 0 2px #fbbf24; }
         .board .card.readonly { cursor: default; }
 
         /* Gap chip sits top-LEFT: top-right is taken by the saving/failure badge.
