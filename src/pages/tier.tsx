@@ -17,7 +17,7 @@ import { useTierUrlState } from '@/hooks';
 import type { TierAxis, TierVersus } from '@/hooks/useTierUrlState';
 import { useT, TranslationKey } from '@/lib/i18n';
 import { spreadFranchiseIds } from '@/lib/domain/franchiseSpread';
-import { MAX_RUNGS, deriveLayout, rungValue, type SubTierStore } from '@/lib/domain/subTiers';
+import { MAX_RUNGS, deriveLayout, rungValue, valuesFromLayout, type SubTierStore } from '@/lib/domain/subTiers';
 
 // The rows, the gap arithmetic and the board's status scope live in
 // `domain/tierGap.ts`, shared with the MCP `tier_list` tool so the two cannot
@@ -329,13 +329,62 @@ export default function TierPage() {
     return out;
   }, [animes, state.search, state.mediaTypes, state.minScore, state.maxScore, state.minYear, state.maxYear, state.genres, state.nsfw, state.statuses, state.seasons]);
 
+  // ⚠️ Every title holding each score over the WHOLE list, never `filtered`:
+  // rungs are derived from these, and a layout sent from a filtered view would
+  // leave the hidden cards out of the renumbering.
+  const idsByScore = useMemo(() => {
+    const m = new Map<number, string[]>();
+    for (const a of animes) {
+      if (effIntentOf(a.id)) continue;
+      const s = effScoreOf(a.id);
+      if (s <= 0) continue;
+      const list = m.get(s);
+      if (list) list.push(a.id);
+      else m.set(s, [a.id]);
+    }
+    return m;
+  }, [animes, effScoreOf, effIntentOf]);
+
+  /**
+   * One score's full layout, TOP rung first: this session's override if any,
+   * else derived from the store — then normalized against who actually holds
+   * the score now. A title that left (a reverted or later drag) is dropped; a
+   * title that arrived without being placed falls into the bottom rung, which
+   * is where an unsorted title belongs.
+   */
+  const layoutOf = useCallback((score: number): string[][] => {
+    const ids = idsByScore.get(score) ?? [];
+    const base = layoutOverrides.get(score) ?? deriveLayout(score, ids, subTiers);
+    const holding = new Set(ids);
+    const placed = new Set<string>();
+    const out = base.map(rung => rung.filter(id => {
+      if (!holding.has(id) || placed.has(id)) return false;
+      placed.add(id);
+      return true;
+    }));
+    if (out.length === 0) out.push([]);
+    out[out.length - 1].push(...ids.filter(id => !placed.has(id)));
+    return out;
+  }, [idsByScore, layoutOverrides, subTiers]);
+
+  // Each scored title's DECIMAL as the board shows it (sub-tier rungs included,
+  // this session's unsaved layout too), so two seasons on different rungs of
+  // the same score count as spread.
+  const subValueOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const sc of TIER_SCORES) {
+      for (const [id, v] of valuesFromLayout(sc, layoutOf(sc))) m.set(id, v);
+    }
+    return m;
+  }, [layoutOf]);
+
   // The toggle runs AFTER the filters, so a spread is judged over what is visible,
   // and on the EFFECTIVE score: normalizing a franchise by drag makes it leave the
   // view at once, which is the confirmation that it now agrees.
   const spreadIds = useMemo(() => {
     if (!state.spread || !franchiseKeys) return null;
-    return spreadFranchiseIds(narrowed.map(a => a.id), id => franchiseKeys[id], effScoreOf);
-  }, [state.spread, franchiseKeys, narrowed, effScoreOf]);
+    return spreadFranchiseIds(narrowed.map(a => a.id), id => franchiseKeys[id], id => subValueOf.get(id) ?? 0);
+  }, [state.spread, franchiseKeys, narrowed, subValueOf]);
 
   const filtered = useMemo(
     () => (spreadIds ? narrowed.filter(a => spreadIds.has(a.id)) : narrowed),
@@ -393,43 +442,6 @@ export default function TierPage() {
     return { byRow, tray };
   }, [filtered, rows, rowOf, cardCmp, titleLang]);
 
-  // ⚠️ Every title holding each score over the WHOLE list, never `filtered`:
-  // rungs are derived from these, and a layout sent from a filtered view would
-  // leave the hidden cards out of the renumbering.
-  const idsByScore = useMemo(() => {
-    const m = new Map<number, string[]>();
-    for (const a of animes) {
-      if (effIntentOf(a.id)) continue;
-      const s = effScoreOf(a.id);
-      if (s <= 0) continue;
-      const list = m.get(s);
-      if (list) list.push(a.id);
-      else m.set(s, [a.id]);
-    }
-    return m;
-  }, [animes, effScoreOf, effIntentOf]);
-
-  /**
-   * One score's full layout, TOP rung first: this session's override if any,
-   * else derived from the store — then normalized against who actually holds
-   * the score now. A title that left (a reverted or later drag) is dropped; a
-   * title that arrived without being placed falls into the bottom rung, which
-   * is where an unsorted title belongs.
-   */
-  const layoutOf = useCallback((score: number): string[][] => {
-    const ids = idsByScore.get(score) ?? [];
-    const base = layoutOverrides.get(score) ?? deriveLayout(score, ids, subTiers);
-    const holding = new Set(ids);
-    const placed = new Set<string>();
-    const out = base.map(rung => rung.filter(id => {
-      if (!holding.has(id) || placed.has(id)) return false;
-      placed.add(id);
-      return true;
-    }));
-    if (out.length === 0) out.push([]);
-    out[out.length - 1].push(...ids.filter(id => !placed.has(id)));
-    return out;
-  }, [idsByScore, layoutOverrides, subTiers]);
 
   /** Per score row on `me`: its rungs as visible cards, top rung first. */
   const rungBoard = useMemo(() => {

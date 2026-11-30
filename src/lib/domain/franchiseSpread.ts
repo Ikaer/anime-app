@@ -11,8 +11,9 @@
  * - **Only real scores count** (`> 0`). An unrated entry or one marked « À revoir » /
  *   « Sans avis » is no disagreement — but it IS returned with its franchise, since
  *   rating it is part of normalizing.
- * - **Integer scores, never sub-tier decimals**: 8.0 and 8.5 are an order the owner
- *   chose inside one score, not a spread. Callers pass the effective integer score.
+ * - **Sub-tier decimals count**: 8.0 and 8.5 are two rungs, so a franchise split
+ *   across them is spread (the owner's call — normalizing includes the rungs).
+ *   Callers pass the decimal the board shows, intent-marked titles as 0.
  */
 export function spreadFranchiseIds(
   ids: readonly string[],
@@ -27,7 +28,7 @@ export function spreadFranchiseIds(
     if (!members.has(key)) { members.set(key, []); scores.set(key, new Set()); }
     members.get(key)!.push(id);
     const s = scoreOf(id);
-    if (s > 0) scores.get(key)!.add(Math.trunc(s));
+    if (s > 0) scores.get(key)!.add(Math.round(s * 10));
   }
   const out = new Set<string>();
   for (const [key, list] of members) {

@@ -16,9 +16,11 @@ test('an unrated entry is no disagreement', () => {
   assert.equal(spreadFranchiseIds(['b1', 'b2'], keyOf, id => scores[id] ?? 0).size, 0);
 });
 
-test('sub-tier decimals inside one score are not a spread', () => {
-  const scores: Record<string, number> = { c1: 8, c2: 8.5 };
-  assert.equal(spreadFranchiseIds(['c1', 'c2'], keyOf, id => scores[id] ?? 0).size, 0);
+test('two rungs of one score are a spread; one rung is not', () => {
+  const split: Record<string, number> = { c1: 8, c2: 8.5 };
+  assert.equal(spreadFranchiseIds(['c1', 'c2'], keyOf, id => split[id] ?? 0).size, 2);
+  const same: Record<string, number> = { c1: 8.5, c2: 8.5 };
+  assert.equal(spreadFranchiseIds(['c1', 'c2'], keyOf, id => same[id] ?? 0).size, 0);
 });
 
 test('the spread is over the visible entries only', () => {
