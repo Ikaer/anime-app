@@ -58,6 +58,8 @@ export interface TierUrlState extends NarrowingUrlState {
   by: TierAxis;
   /** Comparison provider for the gap chip; `gap` coerces `none` to `mal`. */
   vs: TierVersus;
+  /** « Franchises dispersées »: only titles whose franchise sits on 2+ scores. */
+  spread: boolean;
 }
 
 export const TIER_DEFAULTS: TierUrlState = {
@@ -75,6 +77,7 @@ export const TIER_DEFAULTS: TierUrlState = {
   thumbSize: 1,
   by: 'me',
   vs: 'mal',
+  spread: false,
 };
 
 const AXES: readonly TierAxis[] = ['me', 'mal', 'anilist', 'gap'];
@@ -87,6 +90,7 @@ const KEYS = {
   thumbSize: 'ts',
   by: 'by',
   vs: 'vs',
+  spread: 'fd',
 } as const;
 
 function encodeSeasons(seasons: SeasonInfo[]): string | null {
@@ -117,6 +121,7 @@ function decode(params: URLSearchParams): TierUrlState {
       : TIER_DEFAULTS.thumbSize,
     by: oneOf(params.get(KEYS.by), AXES, TIER_DEFAULTS.by),
     vs: oneOf(params.get(KEYS.vs), VERSUS, TIER_DEFAULTS.vs),
+    spread: params.get(KEYS.spread) === '1',
   };
 }
 
@@ -133,6 +138,7 @@ function encode(state: TierUrlState): string {
   if (state.thumbSize !== TIER_DEFAULTS.thumbSize) params.set(KEYS.thumbSize, String(state.thumbSize));
   if (state.by !== TIER_DEFAULTS.by) params.set(KEYS.by, state.by);
   if (state.vs !== TIER_DEFAULTS.vs) params.set(KEYS.vs, state.vs);
+  if (state.spread) params.set(KEYS.spread, '1');
   const qs = params.toString().replace(/%2C/g, ',');
   return qs ? `/tier?${qs}` : '/tier';
 }

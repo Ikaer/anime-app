@@ -16,6 +16,7 @@ import {
 import { useTierUrlState } from '@/hooks';
 import type { TierAxis, TierVersus } from '@/hooks/useTierUrlState';
 import { useT, TranslationKey } from '@/lib/i18n';
+import { spreadFranchiseIds } from '@/lib/domain/franchiseSpread';
 import { MAX_RUNGS, deriveLayout, rungValue, type SubTierStore } from '@/lib/domain/subTiers';
 
 // The rows, the gap arithmetic and the board's status scope live in
@@ -191,6 +192,19 @@ export default function TierPage() {
     return () => { cancelled = true; };
   }, []);
 
+  // « Franchises dispersées »: franchise keys, grouped server-side over the whole
+  // catalog (the board's own rows would split S1/S3 around an unwatched S2).
+  // Fetched only once the toggle is first used; non-fatal — without it the
+  // toggle simply finds nothing.
+  const [franchiseKeys, setFranchiseKeys] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    if (!state.spread || franchiseKeys) return;
+    fetch('/api/anime/franchise-keys')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => setFranchiseKeys(data?.keys ?? {}))
+      .catch(() => setFranchiseKeys({}));
+  }, [state.spread, franchiseKeys]);
+
   // Non-fatal: without it every score is one rung, i.e. the board as it was.
   useEffect(() => {
     fetch('/api/anime/sub-tiers')
@@ -282,7 +296,7 @@ export default function TierPage() {
   // plus the tier board's own status filter (page-specific, so not in
   // applyNarrowingFilters — same reasoning as the main list page). OR semantics:
   // no box checked = no filter (show all four statuses already fetched).
-  const filtered = useMemo(() => {
+  const narrowed = useMemo(() => {
     let out = applyNarrowingFilters(animes, {
       search: state.search,
       mediaTypes: state.mediaTypes,
@@ -309,6 +323,24 @@ export default function TierPage() {
     }
     return out;
   }, [animes, state.search, state.mediaTypes, state.minScore, state.maxScore, state.minYear, state.maxYear, state.genres, state.nsfw, state.statuses, state.seasons]);
+
+  // The toggle runs AFTER the filters, so a spread is judged over what is visible,
+  // and on the EFFECTIVE score: normalizing a franchise by drag makes it leave the
+  // view at once, which is the confirmation that it now agrees.
+  const spreadIds = useMemo(() => {
+    if (!state.spread || !franchiseKeys) return null;
+    return spreadFranchiseIds(narrowed.map(a => a.id), id => franchiseKeys[id], effScoreOf);
+  }, [state.spread, franchiseKeys, narrowed, effScoreOf]);
+
+  const filtered = useMemo(
+    () => (spreadIds ? narrowed.filter(a => spreadIds.has(a.id)) : narrowed),
+    [narrowed, spreadIds],
+  );
+
+  const spreadCount = useMemo(() => {
+    if (!spreadIds || !franchiseKeys) return 0;
+    return new Set([...spreadIds].map(id => franchiseKeys[id])).size;
+  }, [spreadIds, franchiseKeys]);
 
   // Distinct MAL genre names (not AniList tags) across the loaded list, alphabetized.
   const availableGenres = useMemo(() => {
@@ -839,6 +871,21 @@ export default function TierPage() {
                   <option key={s} value={s}>{THUMB_LABELS[s]}</option>
                 ))}
               </select>
+            </div>
+
+            <div className="hdr-group">
+              <Button
+                variant="secondary"
+                size="xs"
+                className={state.spread ? 'thumb-active' : ''}
+                title={t('tier.spreadHint')}
+                aria-pressed={state.spread}
+                onClick={() => update({ spread: !state.spread })}
+              >
+                {state.spread && spreadIds && !isLoading
+                  ? t(spreadCount <= 1 ? 'tier.spreadOnOne' : 'tier.spreadOn', { count: spreadCount })
+                  : t('tier.spread')}
+              </Button>
             </div>
 
             {readOnly && <span className="hdr-note">{t('tier.readOnlyNote')}</span>}
