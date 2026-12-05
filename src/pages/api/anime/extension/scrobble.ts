@@ -6,7 +6,7 @@ import { scrobble } from '@/lib/user/scrobble';
 import { getStreamMappings } from '@/lib/user/streamMappings';
 import { mapEpisode, rankCandidates, streamKey, STREAM_SITES, type StreamSite } from '@/lib/domain/streamMapping';
 import { searchCatalog } from '@/lib/domain/globalSearch';
-import { getEffectiveStatus } from '@/lib/domain/animeUtils';
+import { getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
 
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 const MAX_ITEMS = 100;
@@ -75,7 +75,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         continue;
       }
       const result = await scrobble(mapping.canonicalId, { episode: local, at, source: 'extension' }, now);
-      results.push({ ok: true, key, canonicalId: mapping.canonicalId, episode: local, status: result.status, result: result.body });
+      const record = getAnimeByCanonicalId(mapping.canonicalId);
+      const title = record ? getPrimaryTitle(record, getTitleLanguage()) : undefined;
+      results.push({ ok: true, key, canonicalId: mapping.canonicalId, title, episode: local, status: result.status, result: result.body });
     } catch (error) {
       results.push({ error: error instanceof Error ? error.message : 'Unknown error' });
     }

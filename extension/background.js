@@ -96,7 +96,8 @@ async function send(items, session, opts) {
   var newSeasons = [];
   out.results.forEach(function (r, i) {
     var it = items[i];
-    var label = (it.seasonTitle || it.seriesTitle || it.seriesId) + ' E' + it.episode;
+    // The app's own title once mapped; the site's « Série — Saison » until then.
+    var label = r.title ? r.title + ' — ép. ' + r.episode + ' (E' + it.episode + ' du site)' : siteLabel(it) + ' E' + it.episode;
     if (r.needsMapping) {
       var p = pending[r.key] || { key: r.key, site: it.site, seriesTitle: it.seriesTitle, seasonTitle: it.seasonTitle, items: [] };
       p.candidates = r.candidates;
@@ -109,7 +110,7 @@ async function send(items, session, opts) {
       if (!opts.refresh) recent.unshift({ at: it.at, label: label, outcome: 'à confirmer' });
     } else if (r.ok) {
       var body = r.result || {};
-      var outcome = r.status === 422 ? 'refusé : ' + body.error : body.duplicate ? 'déjà compté' : 'ép. ' + r.episode + ' enregistré';
+      var outcome = r.status === 422 ? 'refusé : ' + body.error : body.duplicate ? 'déjà compté' : 'enregistré';
       recent.unshift({ at: it.at, label: label, outcome: outcome });
     } else {
       recent.unshift({ at: it.at, label: label, outcome: 'erreur : ' + r.error });
@@ -119,6 +120,9 @@ async function send(items, session, opts) {
     try { newSeasons[k].firstEpisode = await crSeasonFirstEpisode(session, newSeasons[k].items[0].season); }
     catch (e) { newSeasons[k].firstEpisode = null; }
   }
+  // Newest VIEWING first, not newest report: a batch arrives oldest-first, and a
+  // replayed held item is older than what was reported since.
+  recent.sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); });
   await set({ pending: pending, recent: recent.slice(0, 20) });
   await badge();
 }
@@ -149,6 +153,13 @@ async function refreshPending(site, rows, session) {
   if (!held.length) return;
   await set({ pending: pending });
   await send(held, session, { refresh: true, firstEpisodes: firstEpisodes });
+}
+
+function siteLabel(it) {
+  var series = it.seriesTitle || '', season = it.seasonTitle || '';
+  if (!season || season === series) return series || it.seriesId;
+  if (series && season.toLowerCase().indexOf(series.toLowerCase()) === -1) return series + ' — ' + season;
+  return season;
 }
 
 async function badge() {
