@@ -1,5 +1,5 @@
 /**
- * The scheduled-work orchestration — nine provider steps, plus the mark snapshot.
+ * The scheduled-work orchestration — ten provider steps, plus the mark snapshot.
  *
  * **This is a lib module, not a route, because it has TWO entry points**: the
  * NAS cron job (`POST /api/anime/cron-sync`, secret-authenticated) and the
@@ -49,6 +49,7 @@ import { getRecommendationsData } from '@/lib/reco/data';
 import { captureAffinityMarks } from '@/lib/reco/markHistoryStore';
 import { getPersonFavorites } from '@/lib/reco/personFavorites';
 import { topUpSeiyuuFilmography } from '@/lib/providers/anilist/seiyuu';
+import { refreshAiringSchedules } from '@/lib/providers/anilist/airing';
 import { appendLog } from '@/lib/config/connectionLog';
 import { recordCronRun } from '@/lib/providers/cronHealth';
 
@@ -72,6 +73,7 @@ export type CronStepName =
   | 'anilistPush'
   | 'anilistDiscovery'
   | 'anilistHistorical'
+  | 'anilistAiring'
   | 'anilistCatalog'
   | 'anilistCatalogFields'
   | 'recommendations'
@@ -350,6 +352,32 @@ async function syncAnilistHistorical(): Promise<CronStepOutcome> {
 }
 
 /**
+ * Per-episode air times for the titles on the list where a new episode is news
+ * (`providers/anilist/airing.ts`). Anonymous like the rest of AniList's catalog
+ * role, so ungated. Awaited and placed AFTER every personal pull: its scope is
+ * the effective status, so it must see tonight's statuses — a title moved to
+ * `watching` on SIMKL today is refreshed today. Cheap: the root connection
+ * pages over episodes in the window, not over titles.
+ */
+async function syncAnilistAiring(): Promise<CronStepOutcome> {
+  const result = await refreshAiringSchedules();
+  if (result.alreadyRunning) return { ok: true, skipped: true, reason: 'An airing refresh is already running' };
+  if (!result.ok) {
+    appendLog('cron-sync', 'error', 'Cron sync AniList airing refresh failed', { error: result.error });
+    return { ok: false, reason: result.error };
+  }
+  return {
+    ok: true,
+    detail: {
+      titles: result.titles,
+      withSchedule: result.withSchedule,
+      noAnilistId: result.noAnilistId,
+      requests: result.requests,
+    },
+  };
+}
+
+/**
  * AniList's **catalog** role — tags / staff / banner / relations. Deliberately
  * ungated: this role's auth kind is `anonymous`, so it runs on an install with
  * no account of any kind, which is the whole keyless promise. Gating it on the
@@ -521,6 +549,9 @@ export async function runCronSync(trigger: CronTrigger): Promise<CronSyncResult>
     // role is anonymous.
     steps.anilistDiscovery = await step('anilist-discovery', syncAnilistDiscovery);
     steps.anilistHistorical = await step('anilist-historical', syncAnilistHistorical);
+    // After the personal pulls (its scope is the effective status) and the
+    // discovery crawl (which lands the AniList ids it queries by).
+    steps.anilistAiring = await step('anilist-airing', syncAnilistAiring);
 
     // MAL is optional here (B4): with no valid token the refresh skips its two MAL
     // sources and runs on the anonymous AniList crowd source alone.

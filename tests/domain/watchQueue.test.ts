@@ -1,0 +1,134 @@
+/**
+ * The watch queue's three pure halves — `domain/airing.ts`, `domain/watchLog.ts`,
+ * `domain/watchQueue.ts`.
+ *
+ * Every rule here fails SILENTLY: the daily page renders fine and simply says
+ * the wrong thing — an episode announced that never comes, an airing show
+ * reading "nothing to watch", Plex's absolute numbering completing the wrong
+ * cour, a stray old episode undoing a week of progress, a backlog title
+ * re-entering the queue as a "premiere". Each test was verified by breaking the
+ * line it guards.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { airedState, mergeAiringWindow, type AiringStore } from '@/lib/domain/airing';
+import { appendWatchEvent, scrobbleDecision, DUPLICATE_WINDOW_MS } from '@/lib/domain/watchLog';
+import { buildWatchQueue } from '@/lib/domain/watchQueue';
+import type { AnimeRecord } from '@/models/anime';
+
+const DAY = 86400;
+
+test('a refreshed window REPLACES what it covers: a cancelled slot leaves, history stays', () => {
+  const stored = [
+    { episode: 1, airingAt: 100 },  // before the window — history, kept
+    { episode: 2, airingAt: 1000 }, // inside — re-timed by the fresh fetch
+    { episode: 3, airingAt: 1700 }, // inside — no longer announced, must go
+  ];
+  const fresh = [{ episode: 2, airingAt: 1200 }];
+  assert.deepEqual(mergeAiringWindow(stored, fresh, { from: 500, to: 2000 }), [
+    { episode: 1, airingAt: 100 },
+    { episode: 2, airingAt: 1200 },
+  ]);
+});
+
+test('an episode that moved across the window edge is taken from the fresh fetch, once', () => {
+  const stored = [{ episode: 5, airingAt: 3000 }]; // stored past `to`, then pulled forward
+  const fresh = [{ episode: 5, airingAt: 1500 }];
+  assert.deepEqual(mergeAiringWindow(stored, fresh, { from: 500, to: 2000 }), [{ episode: 5, airingAt: 1500 }]);
+});
+
+test('aired count: schedule while airing, numEpisodes once finished, null when unknown — never 0', () => {
+  const eps = [{ episode: 39, airingAt: 100 }, { episode: 40, airingAt: 200 }, { episode: 41, airingAt: 900 }];
+  const airing = airedState({ airingStatus: 'currently_airing', numEpisodes: 52 }, eps, 500);
+  assert.equal(airing.aired, 40, 'absolute episode numbers: a short window still counts a long run');
+  assert.deepEqual(airing.next, { episode: 41, airingAt: 900 });
+
+  // Finished with only the tail captured (or nothing at all): the catalog count wins.
+  assert.equal(airedState({ airingStatus: 'finished_airing', numEpisodes: 12 }, [{ episode: 3, airingAt: 1 }], 500).aired, 12);
+  assert.equal(airedState({ airingStatus: 'finished_airing', numEpisodes: 12 }, undefined, 500).aired, 12);
+
+  // On a break: nothing aired inside the window, the next episode announced.
+  assert.equal(airedState({ airingStatus: 'currently_airing' }, [{ episode: 1181, airingAt: 900 }], 500).aired, 1180);
+  assert.equal(airedState({ airingStatus: 'not_yet_aired' }, [{ episode: 1, airingAt: 900 }], 500).aired, 0);
+
+  assert.equal(airedState({ airingStatus: 'not_yet_aired' }, undefined, 500).aired, 0);
+  assert.equal(airedState({ airingStatus: 'currently_airing', numEpisodes: 12 }, undefined, 500).aired, null);
+});
+
+test('scrobble: an episode past a known count is rejected, never clamped into a completion', () => {
+  const d = scrobbleDecision({ status: 'watching', progress: 11, airingStatus: 'finished_airing', numEpisodes: 12 }, 30);
+  assert.equal(d.kind, 'reject');
+});
+
+test('scrobble: an airing show with no count is capped by its schedule', () => {
+  // MAL leaves num_episodes at 0 while a show airs — the count guard alone protects nothing there.
+  assert.equal(scrobbleDecision({ status: 'watching', progress: 8, airingStatus: 'currently_airing', nextEpisode: 10 }, 99).kind, 'reject');
+  // The next scheduled episode itself passes (early stream, another timezone).
+  assert.equal(scrobbleDecision({ status: 'watching', progress: 8, airingStatus: 'currently_airing', nextEpisode: 10 }, 10).kind, 'write');
+});
+
+test('scrobble: progress never goes down, and completed is never touched', () => {
+  assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 7, numEpisodes: 12 }, 3), { kind: 'logOnly' });
+  assert.deepEqual(scrobbleDecision({ status: 'completed', progress: 12, numEpisodes: 12 }, 4), { kind: 'logOnly' });
+  // Resuming a dropped show from an earlier episode keeps the progress, flips the status.
+  assert.deepEqual(scrobbleDecision({ status: 'dropped', progress: 7, numEpisodes: 12 }, 3), {
+    kind: 'write', patch: { progress: 7, status: 'watching' },
+  });
+});
+
+test('scrobble: the last episode completes a FINISHED show only', () => {
+  assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 11, airingStatus: 'finished_airing', numEpisodes: 12 }, 12), {
+    kind: 'write', patch: { progress: 12, status: 'completed' },
+  });
+  // Airing: 12 may be the planned count, or the finale may not have aired.
+  assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 11, airingStatus: 'currently_airing', numEpisodes: 12 }, 12), {
+    kind: 'write', patch: { progress: 12 },
+  });
+  // Unstatused → watching.
+  assert.deepEqual(scrobbleDecision({}, 1), { kind: 'write', patch: { progress: 1, status: 'watching' } });
+});
+
+test('log: the same episode reported twice within the window is one viewing; days apart is a rewatch', () => {
+  const t0 = Date.parse('2026-12-01T20:00:00Z');
+  const first = appendWatchEvent({}, 'a_1', { episode: 3, at: new Date(t0).toISOString(), source: 'plex' });
+  assert.equal(first.added, true);
+  const dup = appendWatchEvent(first.log, 'a_1', { episode: 3, at: new Date(t0 + 60_000).toISOString(), source: 'extension' });
+  assert.equal(dup.added, false);
+  assert.equal(dup.log, first.log, 'a duplicate returns the log untouched — nothing to write');
+  const rewatch = appendWatchEvent(first.log, 'a_1', { episode: 3, at: new Date(t0 + DUPLICATE_WINDOW_MS + 1).toISOString(), source: 'app' });
+  assert.equal(rewatch.added, true);
+  assert.equal(first.log.a_1.length, 1, 'never mutates its input (shared parse cache)');
+});
+
+function rec(id: string, status: string | undefined, progress: number, catalog: Partial<AnimeRecord['catalog']>): AnimeRecord {
+  return {
+    id,
+    crosswalk: {},
+    catalog: { title: id, ...catalog } as AnimeRecord['catalog'],
+    personal: { status, progress } as AnimeRecord['personal'],
+    sources: {},
+    provenance: { catalog: {}, personal: {} },
+  } as AnimeRecord;
+}
+
+test('queue: a premiere is decided off the schedule, so a backlog title never re-enters', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const nowSec = now / 1000;
+  const records = [
+    rec('a_new', 'plan_to_watch', 0, { airingStatus: 'currently_airing' }),
+    // Long-finished backlog title — no schedule; must not be a "premiere".
+    rec('a_old', 'plan_to_watch', 0, { airingStatus: 'finished_airing', numEpisodes: 12 }),
+    // A show whose ep 1 aired months ago and is still airing — not a premiere either.
+    rec('a_late', 'plan_to_watch', 0, { airingStatus: 'currently_airing' }),
+    rec('a_airing', 'watching', 2, { airingStatus: 'currently_airing' }), // no schedule: unknown
+  ];
+  const airing: AiringStore = {
+    a_new: { anilistId: 1, fetchedAt: now, episodes: [{ episode: 1, airingAt: nowSec - 3 * DAY }, { episode: 2, airingAt: nowSec + 4 * DAY }] },
+    a_late: { anilistId: 2, fetchedAt: now, episodes: [{ episode: 1, airingAt: nowSec - 90 * DAY }, { episode: 13, airingAt: nowSec - DAY }] },
+  };
+  const q = buildWatchQueue(records, airing, {}, now);
+  assert.deepEqual(q.toWatch.map(i => i.id), ['a_new']);
+  assert.equal(q.toWatch[0].premiere, true);
+  assert.deepEqual(q.unknown.map(i => i.id), ['a_airing'], 'an unknown count is listed as unknown, not as caught up');
+  assert.deepEqual(q.upcoming.map(i => [i.id, i.episode]), [['a_new', 2]]);
+});

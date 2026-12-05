@@ -77,6 +77,7 @@ const WRITE_MODULES = [
   '@/lib/reco/refresh',
   '@/lib/reco/ignored',
   '@/lib/reco/recoCreditStore',
+  '@/lib/providers/anilist/airing',
 ].flatMap((p) => [p, p.replace(/^@\/lib\//, '**/'), p.replace(/^@\//, '**/')]);
 
 const GROUP_DELETE_MESSAGE =
@@ -116,6 +117,12 @@ const SUB_TIER_WRITE_MESSAGE =
   "(getSubTiers), but the sort is durable user data no provider can re-supply, and it is " +
   "the label any later reco use would be measured against — a model writing it would be " +
   "marking its own homework, the same reason ratings are read-only.";
+
+const WATCH_LOG_WRITE_MESSAGE =
+  "The episode log is a record of what the OWNER watched — durable user data, and it moves " +
+  "their progress and status on every provider. Reading it is fine (getWatchLog); writing a " +
+  "viewing is the reporters' job (Plex, the browser extension, a click in the app), never a " +
+  "model's — the same reason statuses are read-only here.";
 
 const PROFILE_WRITE_MESSAGE =
   "Reco profiles are WRITABLE here — create, edit, attach (2026-11-29, on the owner's request) — " +
@@ -276,6 +283,13 @@ export default defineConfig([
               importNames: ['setSubTierLayout'],
               allowTypeImports: true,
               message: SUB_TIER_WRITE_MESSAGE,
+            },
+            {
+              // Episode log: the reader stays open, the writer is the reporters'.
+              name: '@/lib/user/watchLog',
+              importNames: ['recordWatchEvent'],
+              allowTypeImports: true,
+              message: WATCH_LOG_WRITE_MESSAGE,
             },
           ],
           patterns: [

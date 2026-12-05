@@ -46,7 +46,8 @@ export type LogSource =
   | 'anilist-personal-push'
   | 'anilist-rating'
   | 'cron-sync'
-  | 'refresh';
+  | 'refresh'
+  | 'scrobble';
 
 export type LogLevel = 'info' | 'success' | 'error';
 
