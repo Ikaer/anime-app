@@ -35,7 +35,10 @@ type FieldName =
   | 'simklAppName'
   | 'anilistClientId'
   | 'anilistClientSecret'
-  | 'cronSecret';
+  | 'cronSecret'
+  | 'plexUrl'
+  | 'plexToken'
+  | 'plexAnimeLibraries';
 
 type BootField = 'dataPath' | 'logsPath';
 
@@ -104,9 +107,10 @@ const GROUPS: { titleKey: TranslationKey; fields: FieldName[] }[] = [
     fields: ['anilistClientId', 'anilistClientSecret'],
   },
   { titleKey: 'settings.group.cron', fields: ['cronSecret'] },
+  { titleKey: 'settings.group.plex', fields: ['plexUrl', 'plexToken', 'plexAnimeLibraries'] },
 ];
 
-const SECRET_FIELDS: FieldName[] = ['simklClientSecret', 'anilistClientSecret', 'cronSecret'];
+const SECRET_FIELDS: FieldName[] = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken'];
 const ALL_FIELDS = GROUPS.flatMap(g => g.fields);
 
 /** Left-nav panels, in order. `accounts` holds all four credential groups. */

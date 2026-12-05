@@ -1,12 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next';
-import { getAnimeByCanonicalId, isCanonicalId } from '@/lib/store';
-import { writePersonal } from '@/lib/providers/writers';
-import { recordWatchEvent } from '@/lib/user/watchLog';
-import { scrobbleDecision, WATCH_SOURCES, type WatchSource } from '@/lib/domain/watchLog';
-import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
-import { appendLog } from '@/lib/config/connectionLog';
-import { getAiringStore } from '@/lib/providers/anilist/airing';
-import { airedState } from '@/lib/domain/airing';
+import { isCanonicalId } from '@/lib/store';
+import { scrobble } from '@/lib/user/scrobble';
+import { WATCH_SOURCES, type WatchSource } from '@/lib/domain/watchLog';
 
 /** A report this far in the future is a clock bug, not a viewing. */
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -16,31 +11,10 @@ const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
  * Body `{ episode, at?, source? }`; `at` is an ISO instant (default now),
  * `source` one of `WATCH_SOURCES` (default `app`).
  *
- * The one door every watch reporter goes through — the Plex webhook and the
- * browser extension resolve their own title to a canonical id first, then call
- * this. Two writes, in this order:
- *
- * 1. **The log row** (`user/watch_log.json`), whatever the personal state does
- *    with it — a rewatch of an old episode is still a viewing.
- * 2. **The personal state**, through `writePersonal` like every other edit, so
- *    MAL / AniList / local follow (`scrobbleDecision` says what changes).
- *
- * ⚠️ **A duplicate writes NOTHING, on either side** — not just no log row. A
- * second report of the same episode within the duplicate window is the same
- * viewing reported twice; the first report already did the personal write.
- *
- * ⚠️ While SIMKL is connected it stays FIRST in personal precedence and is
- * score-only as a writer, so the progress written here does not show as the
- * effective progress until SIMKL catches up on its own (or is disconnected).
- * The outcomes map reports SIMKL's `unsupported` dimensions honestly.
- *
- * A rejected episode (past a known count) is 422 and writes nothing: that is a
- * numbering mismatch in the reporter, and the reporter is where it gets fixed.
- *
- * ⚠️ **Every outcome is logged to the `scrobble` channel** of the connection log
- * (and the server console), the 422 above all: a reporter is a machine — a Plex
- * webhook nobody watches — so a rejection returned to it and nowhere else would
- * be a viewing silently lost. The log is where a missing episode is explained.
+ * The door for reporters that resolve their own title to a canonical id (the
+ * browser extension). The logic — log row, then `writePersonal`, duplicates and
+ * rejections logged — is `@/lib/user/scrobble`, shared with the Plex webhook.
+ * A rejected episode (past a known count) is 422 and writes nothing.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { id } = req.query;
@@ -66,49 +40,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     at = new Date(parsed).toISOString();
   }
 
-  const record = getAnimeByCanonicalId(canonicalId);
-  if (!record) return res.status(404).json({ error: 'Anime not found' });
-
-  const next = airedState(record.catalog, getAiringStore()[canonicalId]?.episodes, Math.floor(now / 1000)).next;
-  const decision = scrobbleDecision(
-    {
-      nextEpisode: next?.episode,
-      status: getEffectiveStatus(record),
-      progress: getEffectiveProgress(record),
-      airingStatus: record.catalog.airingStatus,
-      numEpisodes: record.catalog.numEpisodes,
-    },
-    episode
-  );
-  const title = getPrimaryTitle(record);
-  const detail = { id: canonicalId, title, episode, source, at };
-  if (decision.kind === 'reject') {
-    console.warn(`[scrobble] rejected ${title} ep ${episode} (${source}): ${decision.reason}`);
-    appendLog('scrobble', 'error', `Scrobble rejected — ${title} ep ${episode}: ${decision.reason}`, detail);
-    return res.status(422).json({ error: decision.reason });
-  }
-
   try {
-    const logged = recordWatchEvent(canonicalId, { episode, at, source });
-    if (!logged) {
-      appendLog('scrobble', 'info', `Scrobble ignored (duplicate) — ${title} ep ${episode}`, detail);
-      return res.status(200).json({ logged: false, duplicate: true });
-    }
-
-    if (decision.kind === 'logOnly') {
-      appendLog('scrobble', 'info', `Scrobble logged — ${title} ep ${episode} (personal state unchanged)`, detail);
-      return res.status(200).json({ logged: true, personal: null });
-    }
-
-    const { outcomes } = await writePersonal(canonicalId, decision.patch);
-    const failed = Object.entries(outcomes).filter(([, o]) => o && !o.ok).map(([p]) => p);
-    appendLog(
-      'scrobble',
-      failed.length ? 'error' : 'success',
-      `Scrobble — ${title} ep ${episode}${failed.length ? ` (failed on ${failed.join(', ')})` : ''}`,
-      { ...detail, patch: decision.patch, outcomes }
-    );
-    return res.status(200).json({ logged: true, personal: decision.patch, outcomes });
+    const result = await scrobble(canonicalId, { episode, at, source }, now);
+    return res.status(result.status).json(result.body);
   } catch (error) {
     console.error('Error recording a watched episode:', error);
     return res.status(500).json({ error: 'Failed to record the watched episode' });

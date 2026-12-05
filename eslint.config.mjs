@@ -17,6 +17,7 @@ const SERVER_ONLY = [
   '@/lib/providers/mal/**',
   '@/lib/providers/simkl/**',
   '@/lib/providers/anilist/**',
+  '@/lib/providers/plex/**',
   '@/lib/reco/anchored',
   '@/lib/reco/boxes',
   '@/lib/reco/data',
@@ -78,6 +79,7 @@ const WRITE_MODULES = [
   '@/lib/reco/ignored',
   '@/lib/reco/recoCreditStore',
   '@/lib/providers/anilist/airing',
+  '@/lib/user/scrobble',
 ].flatMap((p) => [p, p.replace(/^@\/lib\//, '**/'), p.replace(/^@\//, '**/')]);
 
 const GROUP_DELETE_MESSAGE =

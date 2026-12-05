@@ -1,0 +1,159 @@
+import type { NextApiRequest, NextApiResponse } from 'next';
+import { buildCrosswalkIndexes } from '@/lib/store/registry';
+import { appendLog } from '@/lib/config/connectionLog';
+import { getPlexAnimeLibraries } from '@/lib/config/settings';
+import { scrobble } from '@/lib/user/scrobble';
+import { getLibraryOrdering, getShowIds, isPlexConfigured, parsePlexGuids } from '@/lib/providers/plex/client';
+import { getMappingIndex } from '@/lib/providers/plex/mapping';
+import { resolveEpisode, resolveMovie, schemeForOrdering, type MappingHit } from '@/lib/domain/animeMapping';
+
+/**
+ * POST /api/anime/plex/webhook — Plex's webhook (Settings → Webhooks on the Plex
+ * server, Plex Pass). Plex POSTs `multipart/form-data` with the event JSON in a
+ * `payload` field, followed by a binary thumbnail part on some events — hence
+ * `bodyParser: false` and the small parser below.
+ *
+ * Only `media.scrobble` counts (Plex sends it at ~90% of the runtime, or when
+ * the playhead is dragged past it), only for an episode or a film, and only from
+ * a library whose TITLE is in `plexAnimeLibraries` (default `Anime`) — the
+ * `TV Shows` library belongs to a future tv-app, and is ignored here.
+ *
+ * Resolution: the payload's `Guid` array is the EPISODE's, so the show's
+ * tvdb/tmdb ids are asked of the Plex server (`plex/client.ts`), the library's
+ * episode ordering picks which database the season number is in, and the
+ * anime-lists mapping (`plex/mapping.ts` over `domain/animeMapping.ts`) turns
+ * (show, season, episode) into one AniList/MAL entry and its own episode number.
+ * Resolve-only against the registry — a title not in the local catalog is
+ * logged, never minted.
+ *
+ * ⚠️ **Every outcome that is not a success lands in the `scrobble` log channel**:
+ * Plex ignores the response, so an unresolved show answered with a 4xx and
+ * logged nowhere would be a viewing lost without a trace.
+ *
+ * Unauthenticated like every route here, on the same LAN boundary. Plex sends
+ * plays of every account on the server; a shared server would want an
+ * `Account.id` filter.
+ */
+export const config = { api: { bodyParser: false } };
+
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+interface PlexPayload {
+  event?: string;
+  Account?: { id?: number; title?: string };
+  Metadata?: {
+    type?: string;
+    title?: string;
+    grandparentTitle?: string;
+    grandparentRatingKey?: string;
+    librarySectionTitle?: string;
+    librarySectionID?: number | string;
+    parentIndex?: number;
+    index?: number;
+    lastViewedAt?: number;
+    Guid?: { id?: string }[];
+  };
+}
+
+async function readBody(req: NextApiRequest): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  return Buffer.concat(chunks);
+}
+
+/** The `payload` part of a multipart body (or the body itself when it is JSON). */
+export function extractPayload(body: Buffer, contentType: string | undefined): string | null {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType ?? '');
+  if (!m) {
+    const text = body.toString('utf8').trim();
+    return text.startsWith('{') ? text : null;
+  }
+  const boundary = Buffer.from(`--${m[1] ?? m[2]}`);
+  let pos = body.indexOf(boundary);
+  while (pos !== -1) {
+    const start = pos + boundary.length;
+    const next = body.indexOf(boundary, start);
+    if (next === -1) break;
+    const part = body.subarray(start, next);
+    const headerEnd = part.indexOf('\r\n\r\n');
+    if (headerEnd !== -1) {
+      const headers = part.subarray(0, headerEnd).toString('utf8');
+      if (/name="payload"/i.test(headers)) {
+        return part.subarray(headerEnd + 4).toString('utf8').replace(/\r\n$/, '');
+      }
+    }
+    pos = next;
+  }
+  return null;
+}
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', ['POST']);
+    return res.status(405).json({ error: `Method ${req.method} not allowed` });
+  }
+
+  let payload: PlexPayload;
+  try {
+    const raw = extractPayload(await readBody(req), req.headers['content-type']);
+    if (!raw) return res.status(400).json({ error: 'No payload part' });
+    payload = JSON.parse(raw) as PlexPayload;
+  } catch {
+    return res.status(400).json({ error: 'Unreadable payload' });
+  }
+
+  const meta = payload.Metadata ?? {};
+  if (payload.event !== 'media.scrobble') return res.status(200).json({ ignored: 'event' });
+  if (meta.type !== 'episode' && meta.type !== 'movie') return res.status(200).json({ ignored: 'type' });
+  const library = (meta.librarySectionTitle ?? '').trim().toLowerCase();
+  if (!getPlexAnimeLibraries().includes(library)) return res.status(200).json({ ignored: 'library' });
+
+  const label = meta.type === 'episode'
+    ? `${meta.grandparentTitle ?? '?'} S${meta.parentIndex ?? '?'}E${meta.index ?? '?'}`
+    : meta.title ?? '?';
+  const fail = (reason: string, detail: Record<string, unknown> = {}) => {
+    console.warn(`[plex-webhook] ${label}: ${reason}`);
+    appendLog('scrobble', 'error', `Plex — ${label}: ${reason}`, { label, ...detail });
+    return res.status(422).json({ error: reason });
+  };
+
+  if (!isPlexConfigured()) return fail('Plex URL / token not configured in /settings');
+
+  try {
+    const { index } = await getMappingIndex();
+    let hit: MappingHit | null = null;
+    let detail: Record<string, unknown> = {};
+
+    if (meta.type === 'episode') {
+      if (!meta.grandparentRatingKey || !Number.isInteger(meta.parentIndex) || !Number.isInteger(meta.index)) {
+        return fail('episode without a show key, season or episode number');
+      }
+      const ids = await getShowIds(meta.grandparentRatingKey);
+      const ordering = ids.showOrdering
+        ?? (meta.librarySectionID !== undefined ? await getLibraryOrdering(String(meta.librarySectionID)) : undefined);
+      const scheme = schemeForOrdering(ordering);
+      detail = { tvdb: ids.tvdb, tmdb: ids.tmdb, ordering, scheme };
+      if (!ids.tvdb && !ids.tmdb) return fail('Plex has no tvdb/tmdb id for this show (unmatched?)', detail);
+      hit = resolveEpisode(index, ids, meta.parentIndex as number, meta.index as number, scheme);
+    } else {
+      const tmdb = parsePlexGuids(meta.Guid).tmdb;
+      detail = { tmdbMovie: tmdb };
+      if (tmdb) hit = resolveMovie(index, tmdb);
+    }
+    if (!hit) return fail('no anime-lists entry for this show / season / episode', detail);
+
+    const { byAnilist, byMal } = buildCrosswalkIndexes();
+    const canonicalId = (hit.anilist !== undefined ? byAnilist.get(hit.anilist) : undefined)
+      ?? (hit.mal !== undefined ? byMal.get(hit.mal) : undefined);
+    if (!canonicalId) return fail('mapped title is not in the local catalog', { ...detail, anilist: hit.anilist, mal: hit.mal });
+
+    const now = Date.now();
+    const viewed = (meta.lastViewedAt ?? 0) * 1000;
+    const at = new Date(viewed > 0 && viewed <= now + FUTURE_TOLERANCE_MS ? viewed : now).toISOString();
+    console.info(`[plex-webhook] ${label} → ${canonicalId} ep ${hit.episode} (${hit.scheme})`);
+    const result = await scrobble(canonicalId, { episode: hit.episode, at, source: 'plex' }, now);
+    return res.status(result.status).json({ ...result.body, canonicalId, episode: hit.episode, scheme: hit.scheme });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Unknown error');
+  }
+}

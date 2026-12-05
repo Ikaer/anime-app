@@ -43,6 +43,12 @@ export interface AppSettings {
   anilistClientId?: string;
   anilistClientSecret?: string;
   cronSecret?: string;
+  /** Plex server base URL, e.g. `http://192.168.1.19:32400` — the webhook asks it for a show's tvdb/tmdb ids. */
+  plexUrl?: string;
+  /** `X-Plex-Token` for the API calls above. Secret. */
+  plexToken?: string;
+  /** Comma-separated Plex library TITLES whose plays are anime (default `Anime`). */
+  plexAnimeLibraries?: string;
   // ── Non-secret preferences: enum toggles, NOT secrets and
   //    with NO env backing, so they're kept out of SETTINGS_ENV_MAP/SECRET_FIELDS
   //    (echoed plainly, never redacted) and persisted via PREFERENCE_FIELDS. ──
@@ -85,7 +91,10 @@ export type EnvBackedField =
   | 'simklAppName'
   | 'anilistClientId'
   | 'anilistClientSecret'
-  | 'cronSecret';
+  | 'cronSecret'
+  | 'plexUrl'
+  | 'plexToken'
+  | 'plexAnimeLibraries';
 
 export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   malClientId: 'MAL_CLIENT_ID',
@@ -95,6 +104,9 @@ export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   anilistClientId: 'ANILIST_CLIENT_ID',
   anilistClientSecret: 'ANILIST_CLIENT_SECRET',
   cronSecret: 'CRON_SECRET',
+  plexUrl: 'PLEX_URL',
+  plexToken: 'PLEX_TOKEN',
+  plexAnimeLibraries: 'PLEX_ANIME_LIBRARIES',
 };
 
 /**
@@ -102,7 +114,7 @@ export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
  * and never returns their value; client ids / redirect uris / app-name are
  * public-by-design (client ids ship in OAuth redirect URLs).
  */
-export const SECRET_FIELDS: ReadonlyArray<EnvBackedField> = ['simklClientSecret', 'anilistClientSecret', 'cronSecret'];
+export const SECRET_FIELDS: ReadonlyArray<EnvBackedField> = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken'];
 
 export const SETTINGS_FIELDS = Object.keys(SETTINGS_ENV_MAP) as EnvBackedField[];
 
@@ -247,6 +259,20 @@ export function getAnilistClientSecret(): string | undefined {
 
 export function getCronSecret(): string | undefined {
   return resolveSetting('cronSecret');
+}
+
+export function getPlexUrl(): string | undefined {
+  return resolveSetting('plexUrl')?.replace(/\/+$/, '');
+}
+
+export function getPlexToken(): string | undefined {
+  return resolveSetting('plexToken');
+}
+
+/** Plex library titles whose plays are anime, lower-cased. Defaults to `anime`. */
+export function getPlexAnimeLibraries(): string[] {
+  const raw = resolveSetting('plexAnimeLibraries') ?? 'Anime';
+  return raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 }
 
 // ── Non-secret preference getters. No env fallback; an
