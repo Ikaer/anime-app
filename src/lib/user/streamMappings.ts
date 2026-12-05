@@ -43,8 +43,12 @@ export function getStreamPending(): StreamPending {
   return readJsonFile<StreamPending>(PENDING_FILE, {});
 }
 
-export function holdPendingItem(key: string, item: PendingItemInput): void {
-  writeJsonFile(PENDING_FILE, addPending(getStreamPending(), key, item, new Date().toISOString()));
+/** False when that viewing was already held — the extension re-reports it until confirmed. */
+export function holdPendingItem(key: string, item: PendingItemInput): boolean {
+  const before = getStreamPending();
+  const after = addPending(before, key, item, new Date().toISOString());
+  writeJsonFile(PENDING_FILE, after);
+  return (after[key]?.items.length ?? 0) > (before[key]?.items.length ?? 0);
 }
 
 export function removePending(key: string): boolean {

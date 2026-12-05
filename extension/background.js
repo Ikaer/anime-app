@@ -6,12 +6,22 @@
 // notification and a badge pointing there. A checkpoint per site (the newest
 // date already handled) keeps each viewing from being sent twice; it only
 // moves once the app answered.
+//
+// ⚠️ A checkpoint alone LOSES episodes: it passes every row it read, finished or
+// not, and Crunchyroll marks an episode watched later WITHOUT moving its date
+// (live: The Vermilion Mask E9, polled unfinished, then fully_watched at the
+// same 18:34:38 — never sent). So an unfinished row is remembered
+// (`unfinished`) and sent the poll it turns finished, whatever its date. And an
+// update re-reads the last RESCAN_HOURS: the app answers a viewing it already
+// has with « déjà compté » and writes nothing, so a re-read can only recover.
 importScripts('crHistory.js');
 
 var DEFAULT_SERVER = 'http://Syno:12350';
 var MIN_PLAYED = 0.85;
 var EPISODE_TYPES = { crunchyroll: 'episode', adn: 'EPS' };
 var CONFIRM_PATH = '/stream-mappings';
+var UNFINISHED_DAYS = 7;
+var RESCAN_HOURS = 48;
 
 function get(keys) { return chrome.storage.local.get(keys); }
 function set(obj) { return chrome.storage.local.set(obj); }
@@ -91,18 +101,29 @@ async function attachFirstEpisodes(items, session) {
   if (changed) await set({ firstEpisodes: cache });
 }
 
+/** One episode of one site season — what `unfinished` remembers. */
+function rowKey(site, r) { return site + ':' + r.seriesId + ':' + (r.seasonId || '') + ':' + r.episode; }
+
 async function ingest(site, rows, session) {
-  var s = await get(['checkpoints']);
+  var s = await get(['checkpoints', 'unfinished']);
   var cps = s.checkpoints || {};
   var cp = Date.parse(cps[site] || 0) || 0;
+  var unfinished = s.unfinished || {};
+  var isEpisode = function (r) { return r.type === EPISODE_TYPES[site] && r.seriesId && Number.isInteger(r.episode); };
   var fresh = rows.filter(function (r) { return r.datePlayed && Date.parse(r.datePlayed) > cp; });
-  var items = fresh
-    .filter(function (r) { return r.type === EPISODE_TYPES[site] && r.seriesId && Number.isInteger(r.episode) && finished(r); })
+  // Past the checkpoint, but skipped unfinished by an earlier poll.
+  var retried = rows.filter(function (r) {
+    return r.datePlayed && Date.parse(r.datePlayed) <= cp && isEpisode(r) && finished(r) && (rowKey(site, r) in unfinished);
+  });
+  var items = fresh.concat(retried)
+    .filter(function (r) { return isEpisode(r) && finished(r); })
     .sort(function (a, b) { return Date.parse(a.datePlayed) - Date.parse(b.datePlayed); })
     .map(function (r) {
       return { site: site, seriesId: r.seriesId, season: r.seasonId, seriesTitle: r.seriesTitle, seasonTitle: r.seasonTitle,
         altTitle: r.altTitle, episode: r.episode, at: r.datePlayed };
     });
+  var sentKeys = fresh.concat(retried).filter(function (r) { return isEpisode(r) && finished(r); })
+    .map(function (r) { return rowKey(site, r); });
   if (items.length) {
     try {
       await attachFirstEpisodes(items, session);
@@ -112,9 +133,14 @@ async function ingest(site, rows, session) {
       return; // checkpoint stays: the next poll retries
     }
   }
+  sentKeys.forEach(function (k) { delete unfinished[k]; });
+  fresh.forEach(function (r) { if (isEpisode(r) && !finished(r)) unfinished[rowKey(site, r)] = r.datePlayed; });
+  // An episode abandoned for a week is not coming back.
+  var horizon = Date.now() - UNFINISHED_DAYS * 86400000;
+  Object.keys(unfinished).forEach(function (k) { if (Date.parse(unfinished[k]) < horizon) delete unfinished[k]; });
   var newest = fresh.reduce(function (m, r) { return Math.max(m, Date.parse(r.datePlayed)); }, cp);
   cps[site] = new Date(newest).toISOString();
-  await set({ checkpoints: cps });
+  await set({ checkpoints: cps, unfinished: unfinished });
   await setStatus(site, { ok: true, sent: items.length });
 }
 
@@ -204,7 +230,20 @@ async function refreshPendingKeys() {
   } catch (e) { /* offline: keep the last count */ }
 }
 
-chrome.runtime.onInstalled.addListener(function () { init().then(pollCrunchyroll); });
+/** After an update, move every checkpoint back RESCAN_HOURS — see the header. */
+async function rewindCheckpoints() {
+  var s = await get(['checkpoints']);
+  var cps = s.checkpoints || {};
+  var back = Date.now() - RESCAN_HOURS * 3600 * 1000;
+  Object.keys(cps).forEach(function (site) { cps[site] = new Date(Math.min(Date.parse(cps[site]) || back, back)).toISOString(); });
+  await set({ checkpoints: cps });
+}
+
+chrome.runtime.onInstalled.addListener(function (details) {
+  init()
+    .then(function () { return details && details.reason === 'update' ? rewindCheckpoints() : null; })
+    .then(pollCrunchyroll);
+});
 chrome.runtime.onStartup.addListener(function () { init().then(pollCrunchyroll); });
 chrome.alarms.onAlarm.addListener(function (a) { if (a.name === 'cr-poll') pollCrunchyroll().then(refreshPendingKeys); });
 chrome.notifications.onClicked.addListener(function (id) {

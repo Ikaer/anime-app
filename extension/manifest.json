@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Anime Tracker — scrobbler",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Reports the episodes watched on Crunchyroll and ADN to the owner's anime-app.",
   "permissions": [
     "storage",

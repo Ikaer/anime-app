@@ -7,6 +7,7 @@ import { scrobble } from '@/lib/user/scrobble';
 import { mapEpisode, suggestOffset } from '@/lib/domain/streamMapping';
 import { getPrimaryTitle, posterUrl } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
+import { appendLog } from '@/lib/config/connectionLog';
 
 /**
  * The page `/stream-mappings` reads and writes through here.
@@ -85,7 +86,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    if (typeof req.query.pending === 'string') return res.json({ removed: removePending(req.query.pending) });
+    if (typeof req.query.pending === 'string') {
+      const held = getStreamPending()[req.query.pending];
+      const removed = removePending(req.query.pending);
+      if (removed) {
+        appendLog('scrobble', 'info', `Extension — ${held?.seriesTitle ?? req.query.pending}: ${held?.items.length ?? 0} held episode(s) dismissed, never recorded`,
+          { key: req.query.pending, episodes: held?.items.map(i => i.episode) });
+      }
+      return res.json({ removed });
+    }
     const key = typeof req.query.key === 'string' ? req.query.key : '';
     return res.json({ removed: removeStreamMapping(key) });
   }

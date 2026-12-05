@@ -68,7 +68,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           results.push({ error: 'invalid episode', key });
           continue;
         }
-        holdPendingItem(key, { ...item, episode, at });
+        // Logged, so "did the app ever get this episode" has an answer on the
+        // app's side too — a lost viewing was otherwise undiagnosable.
+        if (holdPendingItem(key, { ...item, episode, at })) {
+          appendLog('scrobble', 'info', `Extension — ${item.seriesTitle ?? item.seriesId}${item.seasonTitle ? ` / ${item.seasonTitle}` : ''} E${episode}: held until the season is confirmed`, { key, episode, at });
+        }
         results.push({ pending: true, key });
         continue;
       }

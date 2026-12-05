@@ -1663,7 +1663,13 @@ player watcher — so a viewing on the TV or the phone counts too.
   never go stale.
 - The extension keeps a per-site checkpoint (newest date handled), moved only once the app
   answered; the first run starts 24 h back. Duplicates across reporters fall to `scrobble()`'s
-  window. `user/streamMappings` is in the MCP's `WRITE_MODULES`.
+  window. ⚠️ **The checkpoint alone loses episodes**: it passes every row it read, finished or
+  not, and Crunchyroll marks an episode watched later WITHOUT moving its date (live: The
+  Vermilion Mask E9, polled unfinished, then `fully_watched` at the same 18:34:38 — never sent).
+  So an unfinished row is remembered (`unfinished`, 7 days) and sent the poll it turns finished,
+  whatever its date; and an extension UPDATE rewinds every checkpoint 48 h, safe because a
+  re-reported viewing is « déjà compté » and a held one is held once. Holds and dismissals land
+  in the `scrobble` log channel, so "did the app ever receive it" has an answer on its side. `user/streamMappings` is in the MCP's `WRITE_MODULES`.
 
 ### "/activity" — « Fil d'activité », the watch history
 
