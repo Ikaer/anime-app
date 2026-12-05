@@ -16,7 +16,7 @@ interface NavItem {
 }
 
 /**
- * The bar itself — the four surfaces actually used day to day, in the order
+ * The bar itself — the five surfaces actually used day to day, in the order
  * they are reached for. Everything else lives under "Autres" so this row stays
  * scannable at the real target (4K TV at 300% zoom, ~1280 CSS px), where a
  * seven-item bar plus badges wraps onto a second line.
@@ -25,6 +25,7 @@ const PRIMARY_NAV: NavItem[] = [
   { href: '/', key: 'nav.anime' },
   { href: '/recommendations', key: 'nav.forYou' },
   { href: '/tier', key: 'nav.tierList' },
+  { href: '/to-watch', key: 'nav.toWatch' },
   { href: '/activity', key: 'nav.activity' },
 ];
 

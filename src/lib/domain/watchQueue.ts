@@ -110,7 +110,12 @@ export function buildWatchQueue(
       queue.upcoming.push({ id: anime.id, status, episode: state.next.episode, airingAt: state.next.airingAt });
     }
 
-    const progress = getEffectiveProgress(anime) ?? 0;
+    // ⚠️ The log counts too: while SIMKL is connected it stays first in
+    // personal precedence and takes no progress write, so an episode ticked in
+    // the app (or seen by Plex) would leave the effective progress behind — and
+    // the queue's « Vu l'ép. N » button would offer the same N forever.
+    const logged = (log[anime.id] ?? []).reduce((m, e) => Math.max(m, e.episode), 0);
+    const progress = Math.max(getEffectiveProgress(anime) ?? 0, logged);
     const item: QueueItem = {
       id: anime.id,
       status,

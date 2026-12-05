@@ -132,3 +132,16 @@ test('queue: a premiere is decided off the schedule, so a backlog title never re
   assert.deepEqual(q.unknown.map(i => i.id), ['a_airing'], 'an unknown count is listed as unknown, not as caught up');
   assert.deepEqual(q.upcoming.map(i => [i.id, i.episode]), [['a_new', 2]]);
 });
+
+test('queue: a logged episode counts as progress, or the next-episode button never advances under SIMKL', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const nowSec = now / 1000;
+  const records = [rec('a_w', 'watching', 2, { airingStatus: 'currently_airing' })];
+  const airing: AiringStore = {
+    a_w: { anilistId: 1, fetchedAt: now, episodes: [{ episode: 4, airingAt: nowSec - DAY }, { episode: 5, airingAt: nowSec + 6 * DAY }] },
+  };
+  const log = { a_w: [{ episode: 3, at: '2026-12-04T20:00:00Z', source: 'app' as const }] };
+  const q = buildWatchQueue(records, airing, log, now);
+  assert.equal(q.toWatch[0].progress, 3);
+  assert.equal(q.toWatch[0].behind, 1);
+});

@@ -1523,12 +1523,17 @@ franchise of one, where the page would only restate the title you are on.
   compile check. Only the counts that actually inflect have a variant. Reachable
   in normal use — `dr=1` narrows Crayon Shin-chan to a single entry.
 
-### Watch queue — the SIMKL dashboard, computed locally (step 1: data + API)
+### Watch queue — the SIMKL dashboard, computed locally
 
 The daily "what is out that I have not watched / what airs next / what did I last
 watch", so the SIMKL subscription can lapse. Three pure modules over two new files,
-plus three routes; **no page yet** — the reporters (Plex webhook, browser
-extension) and the page come next.
+plus three routes, read by [/to-watch](src/pages/to-watch.tsx) (« À regarder », in the main
+bar): episodes out, the 45-day calendar grouped by local day, the schedule-less titles, the
+caught-up count and the last viewings, with a « Vu l'ép. N » button that is the episode strip's
+own tick (`POST …/episodes {mark}`). ⚠️ The queue's progress is the HIGHER of the effective
+progress and the highest logged episode: while SIMKL is connected it takes no progress write,
+so without the log the button would offer the same N forever (pinned in
+tests/domain/watchQueue.test.ts).
 
 - **Air times: `catalog/anilist_airing.json`**, fetched by
   [providers/anilist/airing.ts](src/lib/providers/anilist/airing.ts) through AniList's
@@ -2011,8 +2016,8 @@ genuinely different operations. What is uniform is *enablement* and *reporting*.
 [Layout.tsx](src/components/Layout.tsx) drives the whole bar from `PRIMARY_NAV`
 and `OTHER_NAV`, rather than a hand-written `<Link>` per entry as before.
 
-- **The bar carries only the four daily surfaces** — `/`, `/recommendations`,
-  `/tier`, `/activity` — with everything else under "Autres". The target is a
+- **The bar carries only the five daily surfaces** — `/`, `/recommendations`,
+  `/tier`, `/to-watch`, `/activity` — with everything else under "Autres". The target is a
   4K TV at 300% zoom (~1280 CSS px), where the previous seven-item bar plus the
   language toggle and three connection badges wrapped onto three lines;
   measured, the reorganised bar is one 26px row.
