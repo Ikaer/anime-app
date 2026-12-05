@@ -1153,5 +1153,9 @@
   "toWatch.refresh": "⟳ Mettre à jour le calendrier",
   "toWatch.refreshing": "Mise à jour…",
   "toWatch.todayInline": "aujourd’hui",
-  "toWatch.tomorrowInline": "demain"
+  "toWatch.tomorrowInline": "demain",
+  "toWatch.sequels": "Suites à commencer",
+  "toWatch.sequelsHint": "La suite directe de ce que tu as terminé ces 30 derniers jours. Rien n’est enregistré tant que tu ne cliques pas.",
+  "toWatch.sequelAfter": "après {title}",
+  "toWatch.sequelAired": "{n} ép. sortis"
 }

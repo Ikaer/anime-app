@@ -1535,6 +1535,17 @@ progress and the highest logged episode: while SIMKL is connected it takes no pr
 so without the log the button would offer the same N forever (pinned in
 tests/domain/watchQueue.test.ts).
 
+**« Suites à commencer »** (`WatchQueue.sequels`, only when the caller passes a
+`RelationIndex`) replaces SIMKL flipping the next season to "watching" by itself: the
+`sequel` edges (`resolveRelations`, both providers) of a title COMPLETED within
+`SEQUEL_DAYS` (30) of its last viewing, offered with « Vu l'ép. 1 ». ⚠️ DERIVED, never
+written — a status write would put "watching 0" on MAL and AniList for a show nobody
+started, and an unwanted sequel would need cleaning up; here it simply ages out. ⚠️ Silent
+rules, each pinned: SEQUEL only (a side story is not the next season), unstatused or
+`plan_to_watch` with no progress AND no log row (the log can know before the status does),
+already aired (an announced one belongs to the calendar), and a premiering plan-to-watch
+sequel stays in `toWatch` rather than appearing twice.
+
 - **Air times: `catalog/anilist_airing.json`**, fetched by
   [providers/anilist/airing.ts](src/lib/providers/anilist/airing.ts) through AniList's
   ROOT `Page.airingSchedules(mediaId_in:, airingAt_greater:, airingAt_lesser:, sort: TIME)`

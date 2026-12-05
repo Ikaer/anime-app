@@ -1,6 +1,7 @@
 /**
  * GET /api/anime/watch-queue — the daily "what is out to watch" read: episodes
- * out and unwatched, what airs next, what was last watched. Computed by the pure
+ * out and unwatched, what airs next, what was last watched, and the sequels
+ * of recent completions waiting to be started. Computed by the pure
  * `domain/watchQueue.ts` over the record, `catalog/anilist_airing.json` and
  * `user/watch_log.json`; this route only projects titles and posters.
  *
@@ -18,6 +19,7 @@ import { getTitleLanguage } from '@/lib/config/settings';
 import { buildWatchQueue } from '@/lib/domain/watchQueue';
 import { getAiringStore } from '@/lib/providers/anilist/airing';
 import { getWatchLog } from '@/lib/user/watchLog';
+import { buildRelationIndex } from '@/lib/domain/relations';
 import type { AnimeRecord } from '@/models/anime';
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -28,7 +30,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     const records = getAnimeForDisplay();
     const airing = getAiringStore();
-    const queue = buildWatchQueue(records, airing, getWatchLog());
+    const queue = buildWatchQueue(records, airing, getWatchLog(), Date.now(), buildRelationIndex(records));
 
     const titleLang = getTitleLanguage();
     const byId = new Map<string, AnimeRecord>(records.map(r => [r.id, r]));
@@ -45,6 +47,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       caughtUp: queue.caughtUp.length,
       upcoming: withFace(queue.upcoming),
       recentlyWatched: withFace(queue.recentlyWatched),
+      sequels: withFace(queue.sequels).map(s => ({ ...s, afterTitle: face(s.afterId).title })),
       airingFetchedAt: fetchedAts.length ? Math.max(...fetchedAts) : null,
     });
   } catch (error) {

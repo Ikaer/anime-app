@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { airedState, mergeAiringWindow, type AiringStore } from '@/lib/domain/airing';
 import { appendWatchEvent, scrobbleDecision, DUPLICATE_WINDOW_MS } from '@/lib/domain/watchLog';
 import { buildWatchQueue } from '@/lib/domain/watchQueue';
+import { buildRelationIndex } from '@/lib/domain/relations';
 import type { AnimeRecord } from '@/models/anime';
 
 const DAY = 86400;
@@ -144,4 +145,43 @@ test('queue: a logged episode counts as progress, or the next-episode button nev
   const q = buildWatchQueue(records, airing, log, now);
   assert.equal(q.toWatch[0].progress, 3);
   assert.equal(q.toWatch[0].behind, 1);
+});
+
+function withRelations(r: AnimeRecord, anilistId: number, rels: { id: number; relationType: string }[]): AnimeRecord {
+  return { ...r, crosswalk: { anilist: anilistId }, sources: { anilist: { relations: rels } } } as unknown as AnimeRecord;
+}
+
+test('sequels: the next season of a RECENT completion, out and unstarted — never a side story, an unaired one or an old completion', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const recent = '2026-12-01T20:00:00Z';
+  const records = [
+    withRelations(rec('a_s1', 'completed', 12, { airingStatus: 'finished_airing', numEpisodes: 12 }), 1,
+      [{ id: 2, relationType: 'SEQUEL' }, { id: 3, relationType: 'SIDE_STORY' }, { id: 4, relationType: 'SEQUEL' }]),
+    withRelations(rec('a_s2', undefined, 0, { airingStatus: 'finished_airing', numEpisodes: 12 }), 2, []),
+    withRelations(rec('a_ova', undefined, 0, { airingStatus: 'finished_airing', numEpisodes: 1 }), 3, []),
+    withRelations(rec('a_s3', undefined, 0, { airingStatus: 'not_yet_aired' }), 4, []),
+    withRelations(rec('a_old', 'completed', 12, { airingStatus: 'finished_airing', numEpisodes: 12 }), 5, [{ id: 6, relationType: 'SEQUEL' }]),
+    withRelations(rec('a_old2', undefined, 0, { airingStatus: 'finished_airing', numEpisodes: 12 }), 6, []),
+  ];
+  const log = {
+    a_s1: [{ episode: 12, at: recent, source: 'plex' as const }],
+    a_old: [{ episode: 12, at: '2026-09-01T20:00:00Z', source: 'plex' as const }],
+  };
+  const q = buildWatchQueue(records, {}, log, now, buildRelationIndex(records));
+  assert.deepEqual(q.sequels.map(s => [s.id, s.afterId]), [['a_s2', 'a_s1']]);
+  // Without an index the section is simply empty — callers that do not ask pay nothing.
+  assert.deepEqual(buildWatchQueue(records, {}, log, now).sequels, []);
+});
+
+test('sequels: a sequel already started is not offered — not even when only the log knows', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const records = [
+    withRelations(rec('a_s1', 'completed', 12, { airingStatus: 'finished_airing', numEpisodes: 12 }), 1, [{ id: 2, relationType: 'SEQUEL' }]),
+    withRelations(rec('a_s2', 'plan_to_watch', 0, { airingStatus: 'finished_airing', numEpisodes: 12 }), 2, []),
+  ];
+  const log = {
+    a_s1: [{ episode: 12, at: '2026-12-01T20:00:00Z', source: 'plex' as const }],
+    a_s2: [{ episode: 1, at: '2026-12-02T20:00:00Z', source: 'app' as const }],
+  };
+  assert.deepEqual(buildWatchQueue(records, {}, log, now, buildRelationIndex(records)).sequels, []);
 });

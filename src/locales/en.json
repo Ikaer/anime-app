@@ -1153,5 +1153,9 @@
   "toWatch.refresh": "⟳ Update the schedule",
   "toWatch.refreshing": "Updating…",
   "toWatch.todayInline": "today",
-  "toWatch.tomorrowInline": "tomorrow"
+  "toWatch.tomorrowInline": "tomorrow",
+  "toWatch.sequels": "Sequels to start",
+  "toWatch.sequelsHint": "The direct sequel of what you finished in the last 30 days. Nothing is recorded until you click.",
+  "toWatch.sequelAfter": "after {title}",
+  "toWatch.sequelAired": "{n} eps out"
 }

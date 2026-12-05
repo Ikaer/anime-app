@@ -5,7 +5,9 @@
  *
  * The one write is « Vu l'ép. N », the same click as a tick on the detail
  * page's episode strip (`POST …/episodes {mark}` → `scrobble()`), so a viewing
- * nothing reported (another site, the TV) is one click here.
+ * nothing reported (another site, the TV) is one click here. « Suites à
+ * commencer » offers the same click on episode 1 of a sequel — SIMKL flipped
+ * those to "watching" on its own; here nothing is written until the click.
  *
  * Client-fetched: the page is small and every click changes it.
  */
@@ -13,7 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useI18n, useT, type TranslationKey } from '@/lib/i18n';
-import type { QueueItem, RecentItem, UpcomingItem } from '@/lib/domain/watchQueue';
+import type { QueueItem, RecentItem, SequelItem, UpcomingItem } from '@/lib/domain/watchQueue';
 
 type Face = { title?: string; picture?: string; mediaType?: string };
 interface QueueResponse {
@@ -22,6 +24,7 @@ interface QueueResponse {
   caughtUp: number;
   upcoming: (UpcomingItem & Face)[];
   recentlyWatched: (RecentItem & Face)[];
+  sequels: (SequelItem & Face & { afterTitle?: string })[];
   airingFetchedAt: number | null;
 }
 
@@ -48,8 +51,7 @@ export default function ToWatchPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const mark = async (item: QueueItem & Face) => {
-    const episode = item.progress + 1;
+  const mark = async (item: { id: string; title?: string }, episode: number) => {
     setBusy(item.id);
     setNotice(null);
     try {
@@ -143,12 +145,33 @@ export default function ToWatchPage() {
                     {item.next ? ` · ${t('toWatch.nextAir', { n: item.next.episode, when: fmtDay(item.next.airingAt * 1000, true) })}` : ''}
                   </span>
                 </div>
-                <button className="wq-btn" disabled={busy === item.id} onClick={() => mark(item)}>
+                <button className="wq-btn" disabled={busy === item.id} onClick={() => mark(item, item.progress + 1)}>
                   {t('toWatch.markNext', { n: item.progress + 1 })}
                 </button>
               </div>
             ))}
 
+            {data.sequels.length > 0 && (
+              <>
+                <h2>{t('toWatch.sequels')} <span className="wq-count">{data.sequels.length}</span></h2>
+                <p className="wq-muted">{t('toWatch.sequelsHint')}</p>
+                {data.sequels.map(item => (
+                  <div key={item.id} className="wq-card small">
+                    {poster(item, item.id)}
+                    <div className="wq-body">
+                      <Link className="wq-title" href={`/anime/${item.id}`}>{item.title ?? item.id}</Link>
+                      <span className="wq-muted">
+                        {t('toWatch.sequelAfter', { title: item.afterTitle ?? item.afterId })}
+                        {item.aired ? ` · ${t('toWatch.sequelAired', { n: item.aired })}` : ''}
+                      </span>
+                    </div>
+                    <button className="wq-btn secondary" disabled={busy === item.id} onClick={() => mark(item, 1)}>
+                      {t('toWatch.markNext', { n: 1 })}
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
             {data.unknown.length > 0 && (
               <>
                 <h2>{t('toWatch.unknown')} <span className="wq-count">{data.unknown.length}</span></h2>
@@ -160,7 +183,7 @@ export default function ToWatchPage() {
                       <Link className="wq-title" href={`/anime/${item.id}`}>{item.title ?? item.id}</Link>
                       <span className="wq-muted">{t('toWatch.progressOnly', { progress: item.progress })}</span>
                     </div>
-                    <button className="wq-btn secondary" disabled={busy === item.id} onClick={() => mark(item)}>
+                    <button className="wq-btn secondary" disabled={busy === item.id} onClick={() => mark(item, item.progress + 1)}>
                       {t('toWatch.markNext', { n: item.progress + 1 })}
                     </button>
                   </div>

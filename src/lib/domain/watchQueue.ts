@@ -12,12 +12,17 @@ import type { AnimeRecord } from '@/models/anime';
 import { getEffectiveProgress, getEffectiveStatus, getLastWatchedAt } from './animeUtils';
 import { airedState, type AiringEpisode, type AiringStore } from './airing';
 import { lastWatchEvent, type WatchLog } from './watchLog';
+import { resolveRelations, type RelationIndex } from './relations';
 
 /** A plan-to-watch title whose episode 1 aired this recently is a premiere. */
 export const PREMIERE_DAYS = 21;
 /** How far ahead the calendar looks. */
 export const UPCOMING_DAYS = 45;
 export const RECENT_LIMIT = 20;
+/** A title completed this recently offers its direct sequel. */
+export const SEQUEL_DAYS = 30;
+/** Never a season to start: promo videos, commercials, music videos. */
+const NOT_A_SEQUEL = new Set(['pv', 'cm', 'music']);
 
 const UPCOMING_STATUSES: ReadonlySet<string> = new Set(['watching', 'plan_to_watch', 'on_hold']);
 
@@ -56,6 +61,26 @@ export interface RecentItem {
   source: 'log' | 'simkl';
 }
 
+/**
+ * « Suites à commencer »: the direct sequel of a title completed recently, out
+ * and not started. What SIMKL does by flipping the sequel to "watching" — here
+ * DERIVED, never written, so MAL and AniList never hold a "watching at 0" for
+ * a show nobody started, and an unwanted sequel leaves on its own after
+ * `SEQUEL_DAYS`.
+ */
+export interface SequelItem {
+  /** The sequel. */
+  id: string;
+  /** `plan_to_watch` or absent. */
+  status?: string;
+  aired: number | null;
+  numEpisodes?: number;
+  /** The completed title it follows. */
+  afterId: string;
+  /** ISO instant that title was last watched. */
+  afterAt: string;
+}
+
 export interface WatchQueue {
   /** Something out to watch, newest release first. */
   toWatch: QueueItem[];
@@ -65,6 +90,8 @@ export interface WatchQueue {
   caughtUp: QueueItem[];
   upcoming: UpcomingItem[];
   recentlyWatched: RecentItem[];
+  /** Empty unless the caller passed a relation index. */
+  sequels: SequelItem[];
 }
 
 /**
@@ -91,16 +118,45 @@ export function buildWatchQueue(
   records: readonly AnimeRecord[],
   airing: AiringStore,
   log: WatchLog,
-  now = Date.now()
+  now = Date.now(),
+  relations?: RelationIndex
 ): WatchQueue {
   const nowSec = Math.floor(now / 1000);
-  const queue: WatchQueue = { toWatch: [], unknown: [], caughtUp: [], upcoming: [], recentlyWatched: [] };
+  const queue: WatchQueue = { toWatch: [], unknown: [], caughtUp: [], upcoming: [], recentlyWatched: [], sequels: [] };
+  const sequels = new Map<string, SequelItem>();
 
   for (const anime of records) {
     if (anime.hidden) continue;
     const status = getEffectiveStatus(anime);
     const viewing = lastViewing(anime, log);
     if (viewing) queue.recentlyWatched.push(viewing);
+
+    if (relations && status === 'completed' && viewing && now - Date.parse(viewing.at) <= SEQUEL_DAYS * 86400000) {
+      // ⚠️ SEQUEL only — a side story or a recap is not "the next season" —
+      // and only one nobody has started: a sequel already watching, dropped or
+      // completed is the owner's decision already.
+      for (const rel of resolveRelations(anime, relations)) {
+        if (rel.relationType !== 'sequel') continue;
+        const next = rel.record;
+        const nextStatus = getEffectiveStatus(next);
+        if (next.hidden || NOT_A_SEQUEL.has(next.catalog.mediaType ?? '')) continue;
+        if (nextStatus && nextStatus !== 'plan_to_watch') continue;
+        if ((getEffectiveProgress(next) ?? 0) > 0 || (log[next.id]?.length ?? 0) > 0) continue;
+        const aired = airedState(next.catalog, airing[next.id]?.episodes, nowSec).aired;
+        // ⚠️ Out, not merely announced: an unaired sequel belongs to the calendar.
+        if (aired === 0) continue;
+        const prior = sequels.get(next.id);
+        if (prior && Date.parse(prior.afterAt) >= Date.parse(viewing.at)) continue;
+        sequels.set(next.id, {
+          id: next.id,
+          ...(nextStatus ? { status: nextStatus } : {}),
+          aired,
+          ...(next.catalog.numEpisodes ? { numEpisodes: next.catalog.numEpisodes } : {}),
+          afterId: anime.id,
+          afterAt: viewing.at,
+        });
+      }
+    }
     if (!status || !UPCOMING_STATUSES.has(status)) continue;
 
     const episodes = airing[anime.id]?.episodes;
@@ -144,6 +200,9 @@ export function buildWatchQueue(
     }
   }
 
+  // A plan-to-watch sequel that is premiering is already in `toWatch`.
+  const inQueue = new Set(queue.toWatch.map(i => i.id));
+  queue.sequels = [...sequels.values()].filter(i => !inQueue.has(i.id)).sort((a, b) => byNewer(a.afterAt, b.afterAt));
   queue.toWatch.sort((a, b) => byNewer(a.lastAiredAt, b.lastAiredAt) || byNewer(a.lastWatchedAt, b.lastWatchedAt));
   queue.unknown.sort((a, b) => byNewer(a.lastWatchedAt, b.lastWatchedAt));
   queue.caughtUp.sort((a, b) => byNewer(a.lastWatchedAt, b.lastWatchedAt));
