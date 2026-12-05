@@ -5,7 +5,7 @@ import {
 } from '@/lib/user/streamMappings';
 import { scrobble } from '@/lib/user/scrobble';
 import { mapEpisode, suggestOffset } from '@/lib/domain/streamMapping';
-import { getPrimaryTitle } from '@/lib/domain/animeUtils';
+import { getPrimaryTitle, posterUrl } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
 
 /**
@@ -36,7 +36,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const mappings = Object.entries(getStreamMappings())
       .map(([key, m]) => {
         const r = getAnimeByCanonicalId(m.canonicalId);
-        return { key, ...m, title: r ? getPrimaryTitle(r, titleLang) : null };
+        return {
+          key, ...m,
+          title: r ? getPrimaryTitle(r, titleLang) : null,
+          poster: r ? posterUrl(r.catalog) : undefined,
+          year: r?.catalog.startSeason?.year,
+          mediaType: r?.catalog.mediaType,
+        };
       })
       .sort((a, b) => Date.parse(b.confirmedAt) - Date.parse(a.confirmedAt));
     return res.json({ pending, mappings });

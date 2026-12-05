@@ -16,23 +16,11 @@
  * Client-fetched: the page is a short list that changes on every action, and a
  * confirmation must not re-render the whole route.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useT, type TranslationKey } from '@/lib/i18n';
-import type { StreamPendingEntry } from '@/lib/domain/streamMapping';
-
-interface Candidate {
-  id: string;
-  title: string;
-  year?: number;
-  mediaType?: string;
-  poster?: string;
-  status: string | null;
-  numEpisodes: number | null;
-}
-
-type PendingRow = StreamPendingEntry & { suggestedOffset: number; candidates: Candidate[] };
+import { useT } from '@/lib/i18n';
+import { EditMapping, PendingCard, SITE_LABEL, type PendingRow } from '@/components/anime/streaming/StreamMapping';
 
 interface MappingRow {
   key: string;
@@ -42,205 +30,15 @@ interface MappingRow {
   seasonTitle?: string;
   confirmedAt: string;
   title: string | null;
+  poster?: string;
+  year?: number;
+  mediaType?: string;
 }
 
-const SITE_LABEL: Record<string, string> = { crunchyroll: 'Crunchyroll', adn: 'ADN' };
-
-/** « Série — Saison », unless the season already names the series (or is it). */
-function siteHeading(seriesTitle?: string, seasonTitle?: string, fallback = ''): string {
-  const series = seriesTitle ?? '';
-  const season = seasonTitle ?? '';
-  if (!season || season === series) return series || fallback;
-  if (series && !season.toLowerCase().includes(series.toLowerCase())) return `${series} — ${season}`;
-  return season;
-}
-
-/**
- * The title + offset editor, shared by a pending season (confirm) and a
- * confirmed mapping (correct). `baseEpisode` is the site episode the preview
- * renumbers: the first held one, or for an edit the one the current offset maps
- * to episode 1.
- */
-function MappingEditor({ mappingKey, initialCandidates, initialChosenId, initialOffset, baseEpisode, saveLabel, onSaved, children }: {
-  mappingKey: string;
-  initialCandidates: Candidate[];
-  initialChosenId?: string;
-  initialOffset: number;
-  baseEpisode: number;
-  saveLabel: string;
-  onSaved: (title: string, counted: number) => void;
-  children?: ReactNode;
-}) {
-  const t = useT();
-  const [candidates, setCandidates] = useState<Candidate[]>(initialCandidates);
-  const [chosen, setChosen] = useState<Candidate | null>(
-    initialCandidates.find(c => c.id === initialChosenId) ?? initialCandidates[0] ?? null);
-  const [offset, setOffset] = useState(initialOffset);
-  const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const local = baseEpisode - offset;
-
-  const search = async () => {
-    if (query.trim().length < 2) return;
-    const res = await fetch(`/api/anime/search?q=${encodeURIComponent(query)}`);
-    const json = await res.json();
-    const found: Candidate[] = (json.animes ?? []).slice(0, 8).map((a: Candidate) => ({
-      id: a.id, title: a.title, year: a.year, mediaType: a.mediaType, poster: a.poster, status: null, numEpisodes: null,
-    }));
-    setCandidates(found);
-    setChosen(found[0] ?? null);
-  };
-
-  const save = async () => {
-    if (!chosen) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/anime/extension/mappings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: mappingKey, canonicalId: chosen.id, offset }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      onSaved(chosen.title, (json.replayed ?? []).filter((r: { logged?: boolean }) => r.logged).length);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="sm-cands">
-        {candidates.length === 0 && <p className="sm-muted">{t('streamMap.noCandidates')}</p>}
-        {candidates.map(c => (
-          <label key={c.id} className={`sm-cand${chosen?.id === c.id ? ' on' : ''}`}>
-            <input type="radio" name={mappingKey} checked={chosen?.id === c.id} onChange={() => setChosen(c)} />
-            {c.poster ? <img src={c.poster} alt="" /> : <span className="sm-noPoster" />}
-            <span className="sm-candText">
-              <span className="sm-candTitle">{c.title}</span>
-              <span className="sm-muted">
-                {[c.year, c.mediaType?.toUpperCase(), c.numEpisodes ? t('streamMap.episodes', { n: c.numEpisodes }) : null,
-                  c.status ? t(`status.${c.status}` as TranslationKey) : null].filter(Boolean).join(' · ')}
-              </span>
-            </span>
-            <Link className="sm-open" href={`/anime/${c.id}`} target="_blank">↗</Link>
-          </label>
-        ))}
-      </div>
-
-      <div className="sm-row">
-        <input
-          className="sm-input sm-grow"
-          placeholder={t('streamMap.searchPlaceholder')}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') search(); }}
-        />
-        <button className="sm-btn secondary" onClick={search}>{t('streamMap.search')}</button>
-      </div>
-
-      <div className="sm-row">
-        <label className="sm-offset">
-          {t('streamMap.offset')}
-          <input className="sm-input" type="number" min={0} value={offset}
-            onChange={e => setOffset(Math.max(0, parseInt(e.target.value, 10) || 0))} />
-        </label>
-        <span className={local >= 1 ? 'sm-muted' : 'sm-error'}>
-          {local >= 1
-            ? t('streamMap.preview', { site: baseEpisode, local, title: chosen?.title ?? '…' })
-            : t('streamMap.previewInvalid', { site: baseEpisode })}
-        </span>
-      </div>
-
-      <div className="sm-row">
-        <button className="sm-btn" disabled={!chosen || busy || local < 1} onClick={save}>{saveLabel}</button>
-        {children}
-        {error && <span className="sm-error">{error}</span>}
-      </div>
-    </>
-  );
-}
-
-function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) => void }) {
-  const t = useT();
-  const dismiss = async () => {
-    if (!window.confirm(t('streamMap.dismissConfirm', { count: p.items.length }))) return;
-    await fetch(`/api/anime/extension/mappings?pending=${encodeURIComponent(p.key)}`, { method: 'DELETE' });
-    onDone(t('streamMap.dismissed'));
-  };
-
-  return (
-    <article className="sm-card">
-      <header className="sm-cardHead">
-        <h2>{siteHeading(p.seriesTitle, p.seasonTitle, p.key)}</h2>
-        <span className="sm-muted">
-          {SITE_LABEL[p.site] ?? p.site}
-          {' · '}
-          {t('streamMap.held', { count: p.items.length, episodes: p.items.map(i => `E${i.episode}`).join(', ') })}
-          {p.firstEpisode && p.firstEpisode > 1 ? ` · ${t('streamMap.seasonStarts', { n: p.firstEpisode })}` : ''}
-        </span>
-      </header>
-      <MappingEditor
-        mappingKey={p.key}
-        initialCandidates={p.candidates}
-        initialOffset={p.suggestedOffset}
-        baseEpisode={Math.min(...p.items.map(i => i.episode))}
-        saveLabel={t('streamMap.confirm')}
-        onSaved={(title, count) => onDone(t('streamMap.confirmed', { title, count }))}
-      >
-        <button className="sm-btn secondary" onClick={dismiss}>{t('streamMap.dismiss')}</button>
-      </MappingEditor>
-    </article>
-  );
-}
-
-/**
- * Correcting a confirmed mapping. Its candidates are asked for on open; the
- * current title is kept first even when the search no longer ranks it.
- */
-function EditMapping({ m, onDone, onCancel }: { m: MappingRow; onDone: (message: string) => void; onCancel: () => void }) {
-  const t = useT();
-  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    fetch(`/api/anime/extension/mappings?candidates=${encodeURIComponent(m.key)}`)
-      .then(r => r.json())
-      .then((json: { candidates?: Candidate[] }) => {
-        if (!live) return;
-        const found = json.candidates ?? [];
-        const current: Candidate = found.find(c => c.id === m.canonicalId)
-          ?? { id: m.canonicalId, title: m.title ?? m.canonicalId, status: null, numEpisodes: null };
-        setCandidates([current, ...found.filter(c => c.id !== m.canonicalId)]);
-      });
-    return () => { live = false; };
-  }, [m.key, m.canonicalId, m.title]);
-
-  return (
-    <article className="sm-card sm-editCard">
-      <header className="sm-cardHead">
-        <h2>{siteHeading(m.seriesTitle, m.seasonTitle, m.key)}</h2>
-        <span className="sm-muted">{t('streamMap.editNote')}</span>
-      </header>
-      {!candidates
-        ? <p className="sm-muted">{t('streamMap.loading')}</p>
-        : (
-          <MappingEditor
-            mappingKey={m.key}
-            initialCandidates={candidates}
-            initialChosenId={m.canonicalId}
-            initialOffset={m.offset}
-            baseEpisode={m.offset + 1}
-            saveLabel={t('streamMap.save')}
-            onSaved={title => onDone(t('streamMap.saved', { title }))}
-          >
-            <button className="sm-btn secondary" onClick={onCancel}>{t('streamMap.cancel')}</button>
-          </MappingEditor>
-        )}
-    </article>
-  );
+/** The key is `site:series:season`; its parts stand in for names the site never sent. */
+function keyParts(key: string): { site: string; series: string; season: string } {
+  const [site, series = '', ...rest] = key.split(':');
+  return { site, series, season: rest.join(':') };
 }
 
 export default function StreamMappingsPage() {
@@ -281,70 +79,84 @@ export default function StreamMappingsPage() {
           {data.mappings.length === 0 && <p className="sm-muted">{t('streamMap.noMappings')}</p>}
           {data.mappings.length > 0 && (
             <table className="sm-table">
+              <thead>
+                <tr>
+                  <th>{t('streamMap.col.site')}</th>
+                  <th>{t('streamMap.col.series')}</th>
+                  <th>{t('streamMap.col.season')}</th>
+                  <th>{t('streamMap.col.anime')}</th>
+                  <th className="sm-num">{t('streamMap.col.offset')}</th>
+                  <th />
+                </tr>
+              </thead>
               <tbody>
-                {data.mappings.map(m => editing === m.key ? (
-                  <tr key={m.key}>
-                    <td colSpan={5}><EditMapping m={m} onDone={done} onCancel={() => setEditing(null)} /></td>
-                  </tr>
-                ) : (
-                  <tr key={m.key}>
-                    <td>{SITE_LABEL[m.key.split(':')[0]] ?? m.key.split(':')[0]}</td>
-                    <td>{siteHeading(m.seriesTitle, m.seasonTitle, m.key)}</td>
-                    <td>→ {m.title ? <Link className="sm-link" href={`/anime/${m.canonicalId}`}>{m.title}</Link> : m.canonicalId}</td>
-                    <td className="sm-muted">{m.offset ? t('streamMap.offsetShort', { n: m.offset }) : ''}</td>
-                    <td className="sm-actions">
-                      <button className="sm-btn secondary small" onClick={() => { setNotice(null); setEditing(m.key); }}>{t('streamMap.edit')}</button>
-                      <button className="sm-btn secondary small" onClick={() => forget(m)}>{t('streamMap.forget')}</button>
-                    </td>
-                  </tr>
-                ))}
+                {data.mappings.map(m => {
+                  const k = keyParts(m.key);
+                  if (editing === m.key) {
+                    return (
+                      <tr key={m.key}>
+                        <td colSpan={6}><EditMapping m={m} onDone={done} onCancel={() => setEditing(null)} /></td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={m.key}>
+                      <td className="sm-muted">{SITE_LABEL[k.site] ?? k.site}</td>
+                      <td>{m.seriesTitle ?? k.series}</td>
+                      <td className="sm-muted">{m.seasonTitle && m.seasonTitle !== m.seriesTitle ? m.seasonTitle : '—'}</td>
+                      <td>
+                        {m.title ? (
+                          <Link className="sm-anime" href={`/anime/${m.canonicalId}`}>
+                            {m.poster ? <img src={m.poster} alt="" loading="lazy" /> : <span className="sm-noPoster" />}
+                            <span className="sm-animeText">
+                              <span>{m.title}</span>
+                              <span className="sm-muted">{[m.year, m.mediaType?.toUpperCase()].filter(Boolean).join(' · ')}</span>
+                            </span>
+                          </Link>
+                        ) : <span className="sm-muted">{m.canonicalId}</span>}
+                      </td>
+                      <td className="sm-num">{m.offset || <span className="sm-muted">—</span>}</td>
+                      <td>
+                        <span className="sm-actions">
+                          <button className="sm-btn small" onClick={() => { setNotice(null); setEditing(m.key); }}>{t('streamMap.edit')}</button>
+                          <button className="sm-btn small" onClick={() => forget(m)}>{t('streamMap.forget')}</button>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
         </>
       )}
 
-      {/* Global, hand-scoped under .sm-page: PendingCard is its own component, so
-          a scoped block here would not reach its markup, and the links are
-          next/link components that a scoped rule never matches anyway. */}
+      {/* Global, hand-scoped under .sm-page: the anime cells are next/link
+          components, which a scoped styled-jsx rule never matches. The cards
+          and editor style themselves (StreamMapping.module.css). */}
       <style jsx global>{`
-        .sm-page { padding: 1.25rem 1.5rem; color: var(--text-primary); max-width: 64rem; }
+        .sm-page { padding: 1.25rem 1.5rem; color: var(--text-primary); max-width: 72rem; }
         .sm-page h1 { margin: 0 0 0.25rem; font-size: 1.4rem; }
         .sm-page .sm-intro { margin: 0 0 1rem; max-width: 46rem; }
         .sm-page .sm-muted { color: var(--text-secondary); font-size: 0.85rem; }
-        .sm-page .sm-error { color: var(--accent-danger); font-size: 0.85rem; }
         .sm-page .sm-notice { background: var(--bg-tertiary); border-radius: 6px; padding: 0.5rem 0.75rem; }
-        .sm-page .sm-card { background: var(--bg-secondary); border: 1px solid #b45309; border-radius: 10px;
-            padding: 0.9rem 1rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
-        .sm-page .sm-cardHead h2 { margin: 0; font-size: 1.05rem; }
-        .sm-page .sm-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 0.4rem; }
-        .sm-page .sm-cand { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.5rem; border-radius: 8px;
-            border: 1px solid var(--border-color); cursor: pointer; }
-        .sm-page .sm-cand.on { border-color: var(--accent-primary); background: rgba(59, 130, 246, 0.08); }
-        .sm-page .sm-cand img, .sm-page .sm-noPoster { width: 40px; height: 57px; object-fit: cover; border-radius: 4px;
-            flex: none; background: var(--bg-tertiary); }
-        .sm-page .sm-candText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-        .sm-page .sm-candTitle { font-size: 0.92rem; overflow-wrap: anywhere; }
-        .sm-page .sm-open { color: var(--text-muted); text-decoration: none; padding: 0 0.25rem; }
-        .sm-page .sm-open:hover { color: var(--text-primary); }
-        .sm-page .sm-row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
-        .sm-page .sm-grow { flex: 1; min-width: 14rem; }
-        .sm-page .sm-input { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px;
-            color: var(--text-primary); padding: 0.35rem 0.6rem; font: inherit; font-size: 0.88rem; }
-        .sm-page .sm-offset { display: flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; }
-        .sm-page .sm-offset input { width: 5rem; }
-        .sm-page .sm-btn { background: var(--accent-primary); color: #fff; border: 0; border-radius: 6px;
-            padding: 0.4rem 0.9rem; font: inherit; font-size: 0.88rem; cursor: pointer; }
-        .sm-page .sm-btn:hover:not(:disabled) { background: var(--accent-hover); }
-        .sm-page .sm-btn:disabled { opacity: 0.5; cursor: default; }
-        .sm-page .sm-btn.secondary { background: var(--bg-tertiary); }
-        .sm-page .sm-btn.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
         .sm-page .sm-section { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
-        .sm-page .sm-table { border-collapse: collapse; font-size: 0.88rem; }
-        .sm-page .sm-table td { padding: 0.3rem 0.75rem 0.3rem 0; border-bottom: 1px solid var(--border-color); }
-        .sm-page .sm-link { color: var(--text-primary); }
-        .sm-page .sm-actions { display: flex; gap: 0.4rem; }
-        .sm-page .sm-editCard { border-color: var(--accent-primary); margin: 0.5rem 0; }
+        .sm-page .sm-table { border-collapse: collapse; font-size: 0.9rem; width: 100%; }
+        .sm-page .sm-table th { text-align: left; font-weight: 600; font-size: 0.78rem; color: var(--text-secondary);
+            text-transform: uppercase; letter-spacing: 0.03em; padding: 0.3rem 0.75rem 0.4rem 0;
+            border-bottom: 1px solid var(--border-color); }
+        .sm-page .sm-table td { padding: 0.35rem 0.75rem 0.35rem 0; border-bottom: 1px solid var(--border-color);
+            vertical-align: middle; }
+        .sm-page .sm-table .sm-num { text-align: right; font-variant-numeric: tabular-nums; }
+        .sm-page .sm-anime { display: flex; align-items: center; gap: 0.6rem; color: var(--text-primary); text-decoration: none; }
+        .sm-page .sm-anime:hover { color: var(--accent-primary); }
+        .sm-page .sm-anime img, .sm-page .sm-noPoster { width: 34px; height: 48px; object-fit: cover; border-radius: 4px;
+            flex: none; background: var(--bg-tertiary); display: block; }
+        .sm-page .sm-animeText { display: flex; flex-direction: column; }
+        .sm-page .sm-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
+        .sm-page .sm-btn { background: var(--bg-tertiary); color: var(--text-primary); border: 0; border-radius: 6px;
+            padding: 0.25rem 0.65rem; font: inherit; font-size: 0.8rem; cursor: pointer; }
+        .sm-page .sm-btn:hover { background: var(--accent-hover); color: #fff; }
       `}</style>
     </div>
   );

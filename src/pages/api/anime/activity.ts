@@ -1,7 +1,15 @@
 /**
  * GET /api/anime/activity — what you have actually been watching, newest first.
  *
- * The clock is `personal/simkl.json`'s `watched_at` (SIMKL's `last_watched`),
+ * **Two clocks since the watch queue landed.** The episode log
+ * (`user/watch_log.json`, written by Plex, the browser extension and the app)
+ * gives one row per EPISODE; SIMKL's `watched_at` gives one date per title and
+ * is the only history before the log was wired. `buildActivityEvents` merges
+ * them (a SIMKL date a logged viewing already covers is dropped). The rest of
+ * this comment is why SIMKL was the only clock before that, and still is for
+ * everything older.
+ *
+ * The SIMKL clock is `personal/simkl.json`'s `watched_at` (SIMKL's `last_watched`),
  * and it is the ONLY usable one in the store — the same finding the reco
  * backtest harness rests on, re-measured when this page was built:
  *
@@ -43,6 +51,8 @@ import {
 } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { getFranchiseIndex } from '@/lib/domain/franchise';
+import { buildActivityEvents, type ActivityEvent, type ActivitySource } from '@/lib/domain/activityFeed';
+import { getWatchLog } from '@/lib/user/watchLog';
 import type { AnimeRecord } from '@/models/anime';
 import type { TitleLanguage } from '@/lib/url/viewDefaults';
 import { parseNarrowingQuery, parseUrlList, parseUrlNumber } from '@/lib/url/narrowingParams';
@@ -52,8 +62,12 @@ export interface ActivityEntry {
   id: string;
   title: string;
   picture?: string;
-  /** ISO instant from SIMKL's `last_watched`. Grouped into days by the CLIENT. */
+  /** ISO instant of the viewing. Grouped into days by the CLIENT. */
   watchedAt: string;
+  /** Which clock: the episode log's reporter, or SIMKL's one date per title. */
+  source: ActivitySource;
+  /** The episode watched — episode-log rows only; a SIMKL row has `progress`. */
+  episode?: number;
   /** Effective personal status at read time — today's, not the status then. */
   status?: string;
   score?: number;
@@ -84,8 +98,8 @@ export interface ActivityResponse {
    */
   undated: number;
   /**
-   * False when nothing in the store supplies a watch clock at all — i.e. no
-   * SIMKL account. Distinguishes "no history yet" from "this install cannot
+   * False when nothing in the store supplies a watch clock at all — no SIMKL
+   * date and an empty episode log. Distinguishes "no history yet" from "this install cannot
    * have a history", which the page renders differently.
    */
   available: boolean;
@@ -93,17 +107,20 @@ export interface ActivityResponse {
 
 const PAGE_SIZE = 60;
 
-function toEntry(a: AnimeRecord, watchedAt: string, titleLang: TitleLanguage): ActivityEntry {
+function toEntry(a: AnimeRecord, ev: ActivityEvent, titleLang: TitleLanguage): ActivityEntry {
   const simkl = a.sources.simkl;
   return {
     id: a.id,
     title: getPrimaryTitle(a, titleLang),
     picture: posterUrl(a.catalog),
-    watchedAt,
+    watchedAt: ev.at,
+    source: ev.source,
+    ...(ev.episode !== undefined ? { episode: ev.episode } : {}),
     status: getEffectiveStatus(a),
     score: getEffectiveScore(a) ?? undefined,
-    progress: simkl?.num_episodes_watched ?? undefined,
-    totalEpisodes: simkl?.total_episodes ?? a.catalog.numEpisodes,
+    // SIMKL's progress describes ITS date; a log row says its own episode instead.
+    progress: ev.source === 'simkl' ? simkl?.num_episodes_watched ?? undefined : undefined,
+    totalEpisodes: ev.source === 'simkl' ? simkl?.total_episodes ?? a.catalog.numEpisodes : a.catalog.numEpisodes,
     mean: a.catalog.mean,
     year: a.catalog.startSeason?.year,
     mediaType: a.catalog.mediaType,
@@ -131,27 +148,26 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     // there is one filter behaviour rather than a second one that drifts.
     const filtered = applyNarrowingFilters(byStatus, parseNarrowingQuery(q));
 
-    const dated: { record: AnimeRecord; watchedAt: string }[] = [];
-    let undated = 0;
-    for (const a of filtered) {
-      const watchedAt = getLastWatchedAt(a);
-      if (watchedAt) dated.push({ record: a, watchedAt });
-      else undated++;
-    }
+    const log = getWatchLog();
+    const byId = new Map(filtered.map(a => [a.id, a]));
+    const events = buildActivityEvents(filtered.map(a => ({ id: a.id, simklAt: getLastWatchedAt(a) })), log);
+    const dated = events.map(ev => ({ record: byId.get(ev.id)!, ev }));
+    const seen = new Set(events.map(e => e.id));
+    const undated = filtered.filter(a => !seen.has(a.id)).length;
 
     // `available` asks whether the STORE has a clock, so it is measured before
-    // the filters — otherwise a narrow filter would misreport a SIMKL install as
+    // the filters — otherwise a narrow filter would misreport an install as
     // having no watch history at all.
-    const available = all.some(a => !!getLastWatchedAt(a));
-
-    dated.sort((x, y) => y.watchedAt.localeCompare(x.watchedAt));
+    const available = Object.keys(log).length > 0 || all.some(a => !!getLastWatchedAt(a));
 
     // « Par franchise »: one row per franchise, the entry watched most recently
     // standing for it — SIMKL's "show, latest season" list. Collapsed HERE, not
     // in the browser, because the feed is paged: a franchise's older seasons sit
     // on later pages, and only the server sees them all. `total` then counts
     // franchises, which is what the pager is paging over.
-    const alsoWatched = new Map<string, number>();
+    // Counts OTHER TITLES, not other rows: with the episode log a title has a
+    // row per episode, and "+12" for one season binged would read as 12 shows.
+    const others = new Map<string, Set<string>>();
     let rows = dated;
     if (str(q.group) === 'franchise') {
       const index = getFranchiseIndex(all);
@@ -160,7 +176,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       for (const d of dated) {
         const key = index.get(d.record.id)?.[0].id ?? d.record.id;
         const lead = leadOf.get(key);
-        if (lead) { alsoWatched.set(lead, (alsoWatched.get(lead) ?? 0) + 1); continue; }
+        if (lead) {
+          if (d.record.id !== lead) others.set(lead, (others.get(lead) ?? new Set()).add(d.record.id));
+          continue;
+        }
         leadOf.set(key, d.record.id);
         rows.push(d);
       }
@@ -174,9 +193,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const titleLang = getTitleLanguage();
     const body: ActivityResponse = {
       entries: slice.map(d => {
-        const entry = toEntry(d.record, d.watchedAt, titleLang);
-        const others = alsoWatched.get(d.record.id);
-        return others ? { ...entry, alsoWatched: others } : entry;
+        const entry = toEntry(d.record, d.ev, titleLang);
+        const n = others.get(d.record.id)?.size;
+        return n ? { ...entry, alsoWatched: n } : entry;
       }),
       total,
       page,

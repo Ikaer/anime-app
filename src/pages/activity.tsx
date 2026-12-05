@@ -1,11 +1,15 @@
 /**
  * /activity — « Fil d'activité ».
  *
- * A reverse-chronological read of when you last watched each title, grouped by
- * day. The main list cannot express it: `watched_at` is not one of its sort
- * columns, and "group by day" is not a filter combination.
+ * A reverse-chronological read of what you watched, grouped by day: one row per
+ * EPISODE from the episode log (Plex, the browser extension), plus SIMKL's one
+ * date per title for everything the log does not cover (see the API). The main
+ * list cannot express it: "group by day" is not a filter combination.
  *
- * Read-only, like /catch-up: nothing here writes. A row ends at the detail page,
+ * The one thing this page writes is a streaming-site confirmation: episodes the
+ * extension saw on a season never confirmed are HELD, and they are listed above
+ * the feed with the same card as `/stream-mappings`, so the viewing you came
+ * here to check can be confirmed on the spot. A row ends at the detail page,
  * which is where a status or a score is set.
  *
  * ⚠️ **Days are grouped CLIENT-side, on purpose.** `watched_at` is a UTC
@@ -33,6 +37,7 @@ import type { ActivityGroupBy } from '@/hooks/useActivityUrlState';
 import { useProviderStatuses } from '@/hooks/useProviderStatuses';
 import { useT, useI18n, TranslationKey } from '@/lib/i18n';
 import type { ActivityEntry, ActivityResponse } from './api/anime/activity';
+import { PendingCard, type PendingRow } from '@/components/anime/streaming/StreamMapping';
 
 /** The statuses a watch date can appear on; `plan_to_watch` never has one. */
 const STATUSES = ['watching', 'completed', 'on_hold', 'dropped'];
@@ -73,6 +78,20 @@ export default function ActivityPage() {
   const [syncMessage, setSyncMessage] = useState('');
   // Bumped after a sync so the feed refetches without the filters moving.
   const [reloadToken, setReloadToken] = useState(0);
+
+  // Streaming-site episodes held until their season is confirmed. Fetched with
+  // the feed (same reload token): a confirmation replays them into the log.
+  const [pending, setPending] = useState<PendingRow[]>([]);
+  const [pendingNotice, setPendingNotice] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/anime/extension/mappings')
+      .then(r => (r.ok ? r.json() : { pending: [] }))
+      .then((json: { pending?: PendingRow[] }) => { if (!cancelled) setPending(json.pending ?? []); })
+      .catch(() => { /* the feed still renders */ });
+    return () => { cancelled = true; };
+  }, [reloadToken]);
+  const onConfirmed = (message: string) => { setPendingNotice(message); setReloadToken(n => n + 1); };
 
   const query = isReady ? toActivityQuery(state) : null;
 
@@ -181,7 +200,7 @@ export default function ActivityPage() {
   // never return to the feed.
   const renderRow = (e: ActivityEntry) => (
     <Link
-      key={`${e.id}-${e.watchedAt}`}
+      key={`${e.id}-${e.watchedAt}-${e.episode ?? ''}`}
       className="row"
       href={`/anime/${e.id}`}
       title={e.title}
@@ -198,6 +217,7 @@ export default function ActivityPage() {
           {e.year ? `${e.year}` : ''}
           {e.mediaType ? `${e.year ? ' · ' : ''}${e.mediaType.toUpperCase()}` : ''}
           {e.mean ? ` · ★ ${e.mean.toFixed(2)}` : ''}
+          {e.source !== 'simkl' ? ` · ${t(`activity.source.${e.source}` as TranslationKey)}` : ''}
           {e.alsoWatched ? ` · ${t(e.alsoWatched === 1 ? 'activity.alsoWatchedOne' : 'activity.alsoWatched', { count: e.alsoWatched })}` : ''}
         </span>
       </span>
@@ -205,6 +225,11 @@ export default function ActivityPage() {
         {e.status && (
           <span className={`status ${e.status}`}>
             {t(`statusShort.${e.status}` as TranslationKey)}
+          </span>
+        )}
+        {typeof e.episode === 'number' && (
+          <span className="prog">
+            {t('activity.episode', { n: e.episode })}{e.totalEpisodes ? ` / ${e.totalEpisodes}` : ''}
           </span>
         )}
         {typeof e.progress === 'number' && (
@@ -304,6 +329,20 @@ export default function ActivityPage() {
             )}
           </div>
 
+          {pendingNotice && <p className="af-notice">{pendingNotice}</p>}
+          {pending.length > 0 && (
+            <section className="af-pending">
+              <h2 className="day-head af-pending-head">
+                {t('activity.pendingTitle')}
+                <span className="day-count">{pending.reduce((n, p) => n + p.items.length, 0)}</span>
+              </h2>
+              <p className="af-hint">{t('activity.pendingHint')}</p>
+              {pending.map(p => (
+                <PendingCard key={`${p.key}:${p.lastSeenAt}`} p={p} onDone={onConfirmed} collapsed />
+              ))}
+            </section>
+          )}
+
           {!isReady || isLoading ? (
             <div className="loading-state">{t('common.loading')}</div>
           ) : !available ? (
@@ -382,6 +421,12 @@ export default function ActivityPage() {
         }
 
         .day { margin-bottom: 1.75rem; }
+        .af-pending { margin-bottom: 1.75rem; }
+        .af-pending-head { position: static; }
+        .af-notice {
+          background: var(--bg-secondary, #2a2e34); border-radius: 6px;
+          padding: 0.5rem 0.75rem; color: var(--text-primary); margin: 0 0 1rem;
+        }
         .day-head {
           display: flex; align-items: center; gap: 0.6rem;
           margin: 0 0 0.6rem; padding-bottom: 0.4rem;

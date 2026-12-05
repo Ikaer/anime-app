@@ -21,6 +21,7 @@
  * 0>` literal — which makes adding a member to the union a COMPILE error here
  * until it is listed, so the union stays the source of truth either way.
  */
+import { WATCH_SOURCES } from '@/lib/domain/watchLog';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -108,6 +109,9 @@ family('statusShort.*', [...STATUSES, ...RATING_INTENTS], s => `statusShort.${s}
 family('ratingIntent.*', RATING_INTENTS, i => `ratingIntent.${i}`);
 family('ratingIntentHint.*', RATING_INTENTS, i => `ratingIntentHint.${i}`);
 family('seasonName.*', SEASONS, s => `seasonName.${s}`);
+
+/** /activity's « via » label on an episode-log row (a SIMKL row carries none). */
+family('activity.source.*', WATCH_SOURCES, s => `activity.source.${s}`);
 family('airing.*', AIRING_STATUSES, s => `airing.${s}`);
 
 /**
