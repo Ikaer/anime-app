@@ -1091,5 +1091,10 @@
   "streamMap.noMappings": "None yet.",
   "streamMap.offsetShort": "offset {n}",
   "streamMap.forget": "Forget",
-  "streamMap.forgetConfirm": "Forget this mapping? The next episode of that season will ask again."
+  "streamMap.forgetConfirm": "Forget this mapping? The next episode of that season will ask again.",
+  "streamMap.edit": "Edit",
+  "streamMap.save": "Save",
+  "streamMap.cancel": "Cancel",
+  "streamMap.editNote": "Only upcoming episodes follow: those already recorded stay on the old title.",
+  "streamMap.saved": "Mapping updated: {title}."
 }

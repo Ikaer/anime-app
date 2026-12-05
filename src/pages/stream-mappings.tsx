@@ -9,13 +9,14 @@
  * extension only notifies and links to this page.
  *
  * Confirming replays the held episodes server-side, in viewing order. Below the
- * pending seasons, every confirmed mapping, which can be forgotten (the next
- * episode of that season then asks again).
+ * pending seasons, every confirmed mapping, which can be corrected in the same
+ * editor (only what comes next moves — episodes already recorded stay on the
+ * old title) or forgotten (the next episode of that season then asks again).
  *
  * Client-fetched: the page is a short list that changes on every action, and a
  * confirmation must not re-render the whole route.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useT, type TranslationKey } from '@/lib/i18n';
@@ -54,16 +55,31 @@ function siteHeading(seriesTitle?: string, seasonTitle?: string, fallback = ''):
   return season;
 }
 
-function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) => void }) {
+/**
+ * The title + offset editor, shared by a pending season (confirm) and a
+ * confirmed mapping (correct). `baseEpisode` is the site episode the preview
+ * renumbers: the first held one, or for an edit the one the current offset maps
+ * to episode 1.
+ */
+function MappingEditor({ mappingKey, initialCandidates, initialChosenId, initialOffset, baseEpisode, saveLabel, onSaved, children }: {
+  mappingKey: string;
+  initialCandidates: Candidate[];
+  initialChosenId?: string;
+  initialOffset: number;
+  baseEpisode: number;
+  saveLabel: string;
+  onSaved: (title: string, counted: number) => void;
+  children?: ReactNode;
+}) {
   const t = useT();
-  const [candidates, setCandidates] = useState<Candidate[]>(p.candidates);
-  const [chosen, setChosen] = useState<Candidate | null>(p.candidates[0] ?? null);
-  const [offset, setOffset] = useState(p.suggestedOffset);
+  const [candidates, setCandidates] = useState<Candidate[]>(initialCandidates);
+  const [chosen, setChosen] = useState<Candidate | null>(
+    initialCandidates.find(c => c.id === initialChosenId) ?? initialCandidates[0] ?? null);
+  const [offset, setOffset] = useState(initialOffset);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const firstHeld = Math.min(...p.items.map(i => i.episode));
-  const local = firstHeld - offset;
+  const local = baseEpisode - offset;
 
   const search = async () => {
     if (query.trim().length < 2) return;
@@ -76,7 +92,7 @@ function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) =
     setChosen(found[0] ?? null);
   };
 
-  const confirm = async () => {
+  const save = async () => {
     if (!chosen) return;
     setBusy(true);
     setError(null);
@@ -84,41 +100,24 @@ function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) =
       const res = await fetch('/api/anime/extension/mappings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: p.key, canonicalId: chosen.id, offset }),
+        body: JSON.stringify({ key: mappingKey, canonicalId: chosen.id, offset }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      const counted = (json.replayed ?? []).filter((r: { logged?: boolean }) => r.logged).length;
-      onDone(t('streamMap.confirmed', { title: chosen.title, count: counted }));
+      onSaved(chosen.title, (json.replayed ?? []).filter((r: { logged?: boolean }) => r.logged).length);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
 
-  const dismiss = async () => {
-    if (!window.confirm(t('streamMap.dismissConfirm', { count: p.items.length }))) return;
-    await fetch(`/api/anime/extension/mappings?pending=${encodeURIComponent(p.key)}`, { method: 'DELETE' });
-    onDone(t('streamMap.dismissed'));
-  };
-
   return (
-    <article className="sm-card">
-      <header className="sm-cardHead">
-        <h2>{siteHeading(p.seriesTitle, p.seasonTitle, p.key)}</h2>
-        <span className="sm-muted">
-          {SITE_LABEL[p.site] ?? p.site}
-          {' · '}
-          {t('streamMap.held', { count: p.items.length, episodes: p.items.map(i => `E${i.episode}`).join(', ') })}
-          {p.firstEpisode && p.firstEpisode > 1 ? ` · ${t('streamMap.seasonStarts', { n: p.firstEpisode })}` : ''}
-        </span>
-      </header>
-
+    <>
       <div className="sm-cands">
         {candidates.length === 0 && <p className="sm-muted">{t('streamMap.noCandidates')}</p>}
         {candidates.map(c => (
           <label key={c.id} className={`sm-cand${chosen?.id === c.id ? ' on' : ''}`}>
-            <input type="radio" name={p.key} checked={chosen?.id === c.id} onChange={() => setChosen(c)} />
+            <input type="radio" name={mappingKey} checked={chosen?.id === c.id} onChange={() => setChosen(c)} />
             {c.poster ? <img src={c.poster} alt="" /> : <span className="sm-noPoster" />}
             <span className="sm-candText">
               <span className="sm-candTitle">{c.title}</span>
@@ -151,16 +150,95 @@ function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) =
         </label>
         <span className={local >= 1 ? 'sm-muted' : 'sm-error'}>
           {local >= 1
-            ? t('streamMap.preview', { site: firstHeld, local, title: chosen?.title ?? '…' })
-            : t('streamMap.previewInvalid', { site: firstHeld })}
+            ? t('streamMap.preview', { site: baseEpisode, local, title: chosen?.title ?? '…' })
+            : t('streamMap.previewInvalid', { site: baseEpisode })}
         </span>
       </div>
 
       <div className="sm-row">
-        <button className="sm-btn" disabled={!chosen || busy || local < 1} onClick={confirm}>{t('streamMap.confirm')}</button>
-        <button className="sm-btn secondary" disabled={busy} onClick={dismiss}>{t('streamMap.dismiss')}</button>
+        <button className="sm-btn" disabled={!chosen || busy || local < 1} onClick={save}>{saveLabel}</button>
+        {children}
         {error && <span className="sm-error">{error}</span>}
       </div>
+    </>
+  );
+}
+
+function PendingCard({ p, onDone }: { p: PendingRow; onDone: (message: string) => void }) {
+  const t = useT();
+  const dismiss = async () => {
+    if (!window.confirm(t('streamMap.dismissConfirm', { count: p.items.length }))) return;
+    await fetch(`/api/anime/extension/mappings?pending=${encodeURIComponent(p.key)}`, { method: 'DELETE' });
+    onDone(t('streamMap.dismissed'));
+  };
+
+  return (
+    <article className="sm-card">
+      <header className="sm-cardHead">
+        <h2>{siteHeading(p.seriesTitle, p.seasonTitle, p.key)}</h2>
+        <span className="sm-muted">
+          {SITE_LABEL[p.site] ?? p.site}
+          {' · '}
+          {t('streamMap.held', { count: p.items.length, episodes: p.items.map(i => `E${i.episode}`).join(', ') })}
+          {p.firstEpisode && p.firstEpisode > 1 ? ` · ${t('streamMap.seasonStarts', { n: p.firstEpisode })}` : ''}
+        </span>
+      </header>
+      <MappingEditor
+        mappingKey={p.key}
+        initialCandidates={p.candidates}
+        initialOffset={p.suggestedOffset}
+        baseEpisode={Math.min(...p.items.map(i => i.episode))}
+        saveLabel={t('streamMap.confirm')}
+        onSaved={(title, count) => onDone(t('streamMap.confirmed', { title, count }))}
+      >
+        <button className="sm-btn secondary" onClick={dismiss}>{t('streamMap.dismiss')}</button>
+      </MappingEditor>
+    </article>
+  );
+}
+
+/**
+ * Correcting a confirmed mapping. Its candidates are asked for on open; the
+ * current title is kept first even when the search no longer ranks it.
+ */
+function EditMapping({ m, onDone, onCancel }: { m: MappingRow; onDone: (message: string) => void; onCancel: () => void }) {
+  const t = useT();
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/anime/extension/mappings?candidates=${encodeURIComponent(m.key)}`)
+      .then(r => r.json())
+      .then((json: { candidates?: Candidate[] }) => {
+        if (!live) return;
+        const found = json.candidates ?? [];
+        const current: Candidate = found.find(c => c.id === m.canonicalId)
+          ?? { id: m.canonicalId, title: m.title ?? m.canonicalId, status: null, numEpisodes: null };
+        setCandidates([current, ...found.filter(c => c.id !== m.canonicalId)]);
+      });
+    return () => { live = false; };
+  }, [m.key, m.canonicalId, m.title]);
+
+  return (
+    <article className="sm-card sm-editCard">
+      <header className="sm-cardHead">
+        <h2>{siteHeading(m.seriesTitle, m.seasonTitle, m.key)}</h2>
+        <span className="sm-muted">{t('streamMap.editNote')}</span>
+      </header>
+      {!candidates
+        ? <p className="sm-muted">{t('streamMap.loading')}</p>
+        : (
+          <MappingEditor
+            mappingKey={m.key}
+            initialCandidates={candidates}
+            initialChosenId={m.canonicalId}
+            initialOffset={m.offset}
+            baseEpisode={m.offset + 1}
+            saveLabel={t('streamMap.save')}
+            onSaved={title => onDone(t('streamMap.saved', { title }))}
+          >
+            <button className="sm-btn secondary" onClick={onCancel}>{t('streamMap.cancel')}</button>
+          </MappingEditor>
+        )}
     </article>
   );
 }
@@ -169,6 +247,7 @@ export default function StreamMappingsPage() {
   const t = useT();
   const [data, setData] = useState<{ pending: PendingRow[]; mappings: MappingRow[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/anime/extension/mappings');
@@ -176,7 +255,7 @@ export default function StreamMappingsPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const done = (message: string) => { setNotice(message); load(); };
+  const done = (message: string) => { setNotice(message); setEditing(null); load(); };
 
   const forget = async (m: MappingRow) => {
     if (!window.confirm(t('streamMap.forgetConfirm'))) return;
@@ -203,13 +282,20 @@ export default function StreamMappingsPage() {
           {data.mappings.length > 0 && (
             <table className="sm-table">
               <tbody>
-                {data.mappings.map(m => (
+                {data.mappings.map(m => editing === m.key ? (
+                  <tr key={m.key}>
+                    <td colSpan={5}><EditMapping m={m} onDone={done} onCancel={() => setEditing(null)} /></td>
+                  </tr>
+                ) : (
                   <tr key={m.key}>
                     <td>{SITE_LABEL[m.key.split(':')[0]] ?? m.key.split(':')[0]}</td>
                     <td>{siteHeading(m.seriesTitle, m.seasonTitle, m.key)}</td>
                     <td>→ {m.title ? <Link className="sm-link" href={`/anime/${m.canonicalId}`}>{m.title}</Link> : m.canonicalId}</td>
                     <td className="sm-muted">{m.offset ? t('streamMap.offsetShort', { n: m.offset }) : ''}</td>
-                    <td><button className="sm-btn secondary small" onClick={() => forget(m)}>{t('streamMap.forget')}</button></td>
+                    <td className="sm-actions">
+                      <button className="sm-btn secondary small" onClick={() => { setNotice(null); setEditing(m.key); }}>{t('streamMap.edit')}</button>
+                      <button className="sm-btn secondary small" onClick={() => forget(m)}>{t('streamMap.forget')}</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -257,6 +343,8 @@ export default function StreamMappingsPage() {
         .sm-page .sm-table { border-collapse: collapse; font-size: 0.88rem; }
         .sm-page .sm-table td { padding: 0.3rem 0.75rem 0.3rem 0; border-bottom: 1px solid var(--border-color); }
         .sm-page .sm-link { color: var(--text-primary); }
+        .sm-page .sm-actions { display: flex; gap: 0.4rem; }
+        .sm-page .sm-editCard { border-color: var(--accent-primary); margin: 0.5rem 0; }
       `}</style>
     </div>
   );

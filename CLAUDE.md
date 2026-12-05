@@ -1621,7 +1621,7 @@ player watcher — so a viewing on the TV or the phone counts too.
   [/stream-mappings](src/pages/stream-mappings.tsx) — the confirmation lives in the APP, where a
   poster grid and a search fit, never in the popup. Candidates are ranked WATCHING first (live:
   Shadows House S1 → the watching TV entry, ADN's Sword S2 → its Season 2); confirming
-  (`POST /api/anime/extension/mappings`) replays the held episodes server-side in viewing order.
+  (`POST /api/anime/extension/mappings`) replays the held episodes server-side in viewing order. A confirmed mapping is corrected in the same editor (« Modifier » under the pending seasons, same POST): ⚠️ only what comes NEXT moves — episodes already recorded stay on the old title, nothing is migrated.
   ⚠️ `addPending` holds one viewing (episode + date) ONCE: the extension re-reports it until it is
   confirmed, and a duplicate would be replayed twice. ⚠️ An offset renumbers a site that continues its
   numbering across cours, and an episode below it is null, never clamped to 1. Pinned in

@@ -11,16 +11,24 @@ import { getTitleLanguage } from '@/lib/config/settings';
 /**
  * The page `/stream-mappings` reads and writes through here.
  *
+ * - GET `?candidates=<key>` → the candidates for an already-confirmed mapping
+ *   (its editor on the page), ranked like a pending season's.
  * - GET → `{ pending, mappings }`: every season waiting for the owner, with its
  *   held episodes, ranked candidates and a proposed offset; and every confirmed
  *   mapping with the title it points at.
- * - POST `{ key, canonicalId, offset? }` → confirms, then REPLAYS the held
+ * - POST `{ key, canonicalId, offset? }` → confirms (or corrects a confirmed one —
+ *   an edit moves only what comes NEXT; episodes already recorded on the old
+ *   title stay there), then REPLAYS the held
  *   episodes of that key through `scrobble()` in viewing order, and drops them.
  * - DELETE `?key=` forgets a mapping (the next episode asks again);
  *   DELETE `?pending=` drops a pending season WITH its held episodes.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const titleLang = getTitleLanguage();
+  if (req.method === 'GET' && typeof req.query.candidates === 'string') {
+    const m = getStreamMappings()[req.query.candidates];
+    return res.json({ candidates: m ? streamCandidates(m) : [] });
+  }
   if (req.method === 'GET') {
     const pending = Object.values(getStreamPending())
       .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
@@ -43,11 +51,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const offset = b.offset === undefined ? 0 : Number(b.offset);
     if (!Number.isInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid offset' });
     const held = getStreamPending()[b.key];
+    // An edit of a confirmed mapping has nothing held: keep the site's names it had.
+    const prior = getStreamMappings()[b.key];
+    const seriesTitle = held?.seriesTitle ?? prior?.seriesTitle;
+    const seasonTitle = held?.seasonTitle ?? prior?.seasonTitle;
     const mapping = {
       canonicalId: b.canonicalId,
       offset,
-      ...(held?.seriesTitle ? { seriesTitle: held.seriesTitle } : {}),
-      ...(held?.seasonTitle ? { seasonTitle: held.seasonTitle } : {}),
+      ...(seriesTitle ? { seriesTitle } : {}),
+      ...(seasonTitle ? { seasonTitle } : {}),
       confirmedAt: new Date().toISOString(),
     };
     setStreamMapping(b.key, mapping);

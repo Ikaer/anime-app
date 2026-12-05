@@ -1091,5 +1091,10 @@
   "streamMap.noMappings": "Aucune pour l'instant.",
   "streamMap.offsetShort": "décalage {n}",
   "streamMap.forget": "Oublier",
-  "streamMap.forgetConfirm": "Oublier cette correspondance ? Le prochain épisode de cette saison redemandera une confirmation."
+  "streamMap.forgetConfirm": "Oublier cette correspondance ? Le prochain épisode de cette saison redemandera une confirmation.",
+  "streamMap.edit": "Modifier",
+  "streamMap.save": "Enregistrer",
+  "streamMap.cancel": "Annuler",
+  "streamMap.editNote": "Seuls les prochains épisodes suivront : ceux déjà enregistrés restent sur l’ancien titre.",
+  "streamMap.saved": "Correspondance mise à jour : {title}."
 }

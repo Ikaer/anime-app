@@ -16,7 +16,8 @@ browser's session, so a viewing on the TV or the phone counts too.
   **/stream-mappings** page, where the owner picks the title — watching first —
   and an offset when the site's numbering runs on across cours (proposed from
   Crunchyroll's own first episode of the season). Confirming replays the held
-  episodes.
+  episodes. A wrong confirmation is fixed there too (« Modifier »); only later
+  episodes follow the correction.
 - First run starts from the last 24 hours, not the whole history.
 
 Install: `chrome://extensions` → Developer mode → **Load unpacked** → this
