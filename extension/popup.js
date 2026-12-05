@@ -101,7 +101,11 @@ async function render() {
   }
   var rec = document.getElementById('recent');
   rec.innerHTML = '';
-  (s.recent || []).slice().sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).slice(0, 10).forEach(function (r) {
+  // A held line whose viewing has since been counted is history, not a pending
+  // item (lines written before the background dropped them itself).
+  var counted = {};
+  (s.recent || []).forEach(function (r) { if (r.outcome !== 'à confirmer') counted[r.at] = true; });
+  (s.recent || []).filter(function (r) { return r.outcome !== 'à confirmer' || !counted[r.at]; }).slice().sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).slice(0, 10).forEach(function (r) {
     rec.appendChild(el('li', { text: r.label + ' — ' + r.outcome + ' (' + ago(r.at) + ')' }));
   });
   if (!(s.recent || []).length) rec.appendChild(el('li', { class: 'muted', text: 'rien pour l’instant' }));

@@ -107,10 +107,14 @@ async function send(items, session, opts) {
       if (it.site === 'crunchyroll' && session && it.season && p.firstEpisode === undefined) newSeasons.push(p);
       if (!p.items.some(function (x) { return x.episode === it.episode && x.at === it.at; })) p.items.push(it);
       pending[r.key] = p;
-      if (!opts.refresh) recent.unshift({ at: it.at, label: label, outcome: 'à confirmer' });
+      if (!opts.refresh) recent.unshift({ at: it.at, label: label, outcome: 'à confirmer', pending: true });
     } else if (r.ok) {
       var body = r.result || {};
       var outcome = r.status === 422 ? 'refusé : ' + body.error : body.duplicate ? 'déjà compté' : 'enregistré';
+      // The episode is no longer waiting: drop the « à confirmer » line it left
+      // while it was held (same viewing = same history date), or the list shows
+      // a pending entry for something already counted.
+      recent = recent.filter(function (x) { return !(x.pending && x.at === it.at) && !(x.outcome === 'à confirmer' && x.at === it.at); });
       recent.unshift({ at: it.at, label: label, outcome: outcome });
     } else {
       recent.unshift({ at: it.at, label: label, outcome: 'erreur : ' + r.error });
