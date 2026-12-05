@@ -38,8 +38,10 @@ async function setStatus(site, status) {
 async function pollCrunchyroll() {
   var s = await get(['deviceId']);
   try {
-    var rows = await crFetchHistory(s.deviceId, 50);
-    await ingest('crunchyroll', rows);
+    var session = await crSession(s.deviceId);
+    var rows = await crHistory(session, 50);
+    await ingest('crunchyroll', rows, session);
+    await refreshPending('crunchyroll', rows, session);
   } catch (e) {
     await setStatus('crunchyroll', { error: String((e && e.message) || e) });
   }
@@ -59,7 +61,7 @@ function finished(r) {
   return r.durationMs > 0 && r.playhead * 1000 >= MIN_PLAYED * r.durationMs;
 }
 
-async function ingest(site, rows) {
+async function ingest(site, rows, session) {
   var s = await get(['checkpoints']);
   var cps = s.checkpoints || {};
   var cp = Date.parse(cps[site] || 0) || 0;
@@ -73,7 +75,7 @@ async function ingest(site, rows) {
     });
   if (items.length) {
     try {
-      await send(items);
+      await send(items, session);
     } catch (e) {
       await setStatus(site, { error: String((e && e.message) || e) });
       return; // checkpoint stays: the next poll retries
@@ -85,20 +87,26 @@ async function ingest(site, rows) {
   await setStatus(site, { ok: true, sent: items.length });
 }
 
-async function send(items) {
+async function send(items, session, opts) {
+  opts = opts || {};
   var out = await post('/api/anime/extension/scrobble', { items: items });
   var s = await get(['pending', 'recent']);
   var pending = s.pending || {};
   var recent = s.recent || [];
+  var newSeasons = [];
   out.results.forEach(function (r, i) {
     var it = items[i];
     var label = (it.seasonTitle || it.seriesTitle || it.seriesId) + ' E' + it.episode;
     if (r.needsMapping) {
       var p = pending[r.key] || { key: r.key, site: it.site, seriesTitle: it.seriesTitle, seasonTitle: it.seasonTitle, items: [] };
       p.candidates = r.candidates;
+      p.seriesTitle = it.seriesTitle || p.seriesTitle;
+      p.seasonTitle = it.seasonTitle || p.seasonTitle;
+      if (p.firstEpisode === undefined && opts.firstEpisodes && r.key in opts.firstEpisodes) p.firstEpisode = opts.firstEpisodes[r.key];
+      if (it.site === 'crunchyroll' && session && it.season && p.firstEpisode === undefined) newSeasons.push(p);
       if (!p.items.some(function (x) { return x.episode === it.episode && x.at === it.at; })) p.items.push(it);
       pending[r.key] = p;
-      recent.unshift({ at: it.at, label: label, outcome: 'à confirmer' });
+      if (!opts.refresh) recent.unshift({ at: it.at, label: label, outcome: 'à confirmer' });
     } else if (r.ok) {
       var body = r.result || {};
       var outcome = r.status === 422 ? 'refusé : ' + body.error : body.duplicate ? 'déjà compté' : 'ép. ' + r.episode + ' enregistré';
@@ -107,8 +115,40 @@ async function send(items) {
       recent.unshift({ at: it.at, label: label, outcome: 'erreur : ' + r.error });
     }
   });
+  for (var k = 0; k < newSeasons.length; k++) {
+    try { newSeasons[k].firstEpisode = await crSeasonFirstEpisode(session, newSeasons[k].items[0].season); }
+    catch (e) { newSeasons[k].firstEpisode = null; }
+  }
   await set({ pending: pending, recent: recent.slice(0, 20) });
   await badge();
+}
+
+/**
+ * Re-ask the app about every held item of this site, with the titles the
+ * history carries NOW: candidates computed from an older payload (French
+ * titles, a mapping confirmed elsewhere since) would otherwise stay stale until
+ * the owner dismissed them. A held item whose season got mapped meanwhile is
+ * simply scrobbled by the same call. Read-only on the app's side otherwise.
+ */
+async function refreshPending(site, rows, session) {
+  var s = await get(['pending']);
+  var pending = s.pending || {};
+  var held = [];
+  var firstEpisodes = {};
+  Object.keys(pending).forEach(function (key) {
+    var p = pending[key];
+    if (p.site !== site) return;
+    p.items.forEach(function (it) {
+      var row = rows.find(function (r) { return r.seasonId === it.season && r.seriesId === it.seriesId; });
+      if (row) { it.seriesTitle = row.seriesTitle; it.seasonTitle = row.seasonTitle; }
+      held.push(it);
+    });
+    if (p.firstEpisode !== undefined) firstEpisodes[key] = p.firstEpisode;
+    delete pending[key];
+  });
+  if (!held.length) return;
+  await set({ pending: pending });
+  await send(held, session, { refresh: true, firstEpisodes: firstEpisodes });
 }
 
 async function badge() {

@@ -1620,6 +1620,13 @@ player watcher — so a viewing on the TV or the phone counts too.
   `POST /api/anime/extension/mappings`. ⚠️ An offset renumbers a site that continues its
   numbering across cours, and an episode below it is null, never clamped to 1. Pinned in
   [tests/domain/streamMapping.test.ts](tests/domain/streamMapping.test.ts).
+- ⚠️ **Crunchyroll is read in `en-US`**, whatever the site's language: the catalog has no French
+  titles, and `locale=fr-FR` ("Les Carnets de l'apothicaire") found nothing at all. A bare
+  "Season 1" names nothing and is dropped from the query (`GENERIC_SEASON`), the series title
+  searching instead. The offset is PROPOSED from the season's own first episode
+  (`/content/v2/cms/seasons/{id}/episodes`, live: Apothecary S3 starts at E49 → 48) — the held
+  episode alone cannot say where a continued numbering starts. Held items are re-asked on every
+  poll, so stale candidates refresh themselves.
 - The extension keeps a per-site checkpoint (newest date handled), moved only once the app
   answered; the first run starts 24 h back. Duplicates across reporters fall to `scrobble()`'s
   window. `user/streamMappings` is in the MCP's `WRITE_MODULES`.

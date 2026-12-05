@@ -12,8 +12,18 @@ function ago(iso) {
 }
 var STATUS_FR = { watching: 'en cours', completed: 'terminé', on_hold: 'en pause', dropped: 'abandonné', plan_to_watch: 'prévu' };
 
-function suggestOffset(cand, minEp) {
-  return cand.numEpisodes && minEp > cand.numEpisodes ? minEp - 1 : 0;
+// The site's own first episode of the season wins (Crunchyroll: E49 opening a
+// season 3 → 48). Without it, a held episode past the title's whole run says
+// the numbering runs on, but not from where — 0 is the honest default then.
+function suggestOffset(p, cand, minEp) {
+  if (Number.isInteger(p.firstEpisode) && p.firstEpisode > 1) return p.firstEpisode - 1;
+  return 0;
+}
+function heading(p) {
+  var series = p.seriesTitle || '', season = p.seasonTitle || '';
+  if (!season || season === series) return series || p.key;
+  if (series && season.toLowerCase().indexOf(series.toLowerCase()) === -1) return series + ' — ' + season;
+  return season;
 }
 
 async function server() { return ((await chrome.storage.local.get(['server'])).server || 'http://Syno:12350').replace(/\/+$/, ''); }
@@ -30,7 +40,7 @@ function renderPending(p) {
     list.innerHTML = '';
     cands.forEach(function (c, i) {
       var radio = el('input', { type: 'radio', name: p.key });
-      var pick = function () { radio.checked = true; chosen = c; offset.value = suggestOffset(c, minEp); upd(); };
+      var pick = function () { radio.checked = true; chosen = c; offset.value = suggestOffset(p, c, minEp); upd(); };
       list.appendChild(el('label', { class: 'cand', onclick: pick }, [
         radio,
         c.poster ? el('img', { src: c.poster }) : null,
@@ -50,7 +60,7 @@ function renderPending(p) {
   });
   var msg = el('div', { class: 'err' });
   var box = el('div', { class: 'pending' }, [
-    el('div', {}, [el('b', { text: (p.seasonTitle || p.seriesTitle || p.key) }), el('span', { class: 'muted', text: ' · ' + p.site + ' · ' + p.items.length + ' épisode(s) en attente' })]),
+    el('div', {}, [el('b', { text: heading(p) }), el('span', { class: 'muted', text: ' · ' + p.site + ' · ' + p.items.length + ' épisode(s) en attente' + (Number.isInteger(p.firstEpisode) ? ' · la saison commence à E' + p.firstEpisode : '') })]),
     list,
     el('div', { class: 'row' }, [q]),
     el('div', { class: 'row', style: 'margin-top:6px' }, [el('span', { text: 'Décalage' }), offset, preview]),

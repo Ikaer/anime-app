@@ -11,6 +11,7 @@ import { getEffectiveStatus } from '@/lib/domain/animeUtils';
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 const MAX_ITEMS = 100;
 const MAX_CANDIDATES = 8;
+const GENERIC_SEASON = /^(season|saison|part|partie)\s*\d+$/i;
 
 export interface ExtensionItem {
   site: StreamSite;
@@ -85,7 +86,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 function candidatesFor(item: ExtensionItem) {
   const titleLang = getTitleLanguage();
   const catalog = getAnimeForDisplay();
-  const queries = [item.seasonTitle, item.seriesTitle, item.altTitle].filter((q): q is string => Boolean(q && q.trim()));
+  // A bare "Season 1" / "Saison 2" names nothing — the series title is the query then.
+  const seasonTitle = item.seasonTitle && !GENERIC_SEASON.test(item.seasonTitle.trim()) ? item.seasonTitle : undefined;
+  const queries = [seasonTitle, item.seriesTitle, item.altTitle].filter((q): q is string => Boolean(q && q.trim()));
   const seen = new Set<string>();
   const hits = [];
   for (const q of queries) {
