@@ -61,3 +61,75 @@ export function rankCandidates<T extends { id: string }>(hits: readonly T[], sta
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map(x => x.h);
 }
+
+/**
+ * Episodes waiting for a confirmation, kept by the APP (`user/stream_pending.json`)
+ * rather than by the extension: the owner confirms on the app's own page, and the
+ * confirmation replays them server-side. ⚠️ Durable user data — each item is a
+ * viewing not logged anywhere else yet.
+ */
+export interface StreamPendingEntry {
+  key: string;
+  site: StreamSite;
+  seriesId: string;
+  seriesTitle?: string;
+  seasonTitle?: string;
+  altTitle?: string;
+  /** The site's own first episode number for this season, when it said. */
+  firstEpisode?: number;
+  items: { episode: number; at: string }[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export type StreamPending = Record<string, StreamPendingEntry>;
+
+export interface PendingItemInput {
+  site: StreamSite;
+  seriesId: string;
+  seriesTitle?: string;
+  seasonTitle?: string;
+  altTitle?: string;
+  seasonFirstEpisode?: number;
+  episode: number;
+  at: string;
+}
+
+/**
+ * Hold one more episode under `key`. ⚠️ The same viewing (episode + date) is held
+ * ONCE: the extension re-reports a held item on every poll until it is confirmed,
+ * and a duplicate here would be replayed twice on confirmation. Titles follow the
+ * latest report (they may have been fetched in another language before). Never
+ * mutates its input.
+ */
+export function addPending(store: StreamPending, key: string, item: PendingItemInput, now: string): StreamPending {
+  const prior = store[key];
+  const items = prior ? [...prior.items] : [];
+  if (!items.some(i => i.episode === item.episode && i.at === item.at)) items.push({ episode: item.episode, at: item.at });
+  items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const firstEpisode = Number.isInteger(item.seasonFirstEpisode) && (item.seasonFirstEpisode as number) > 0
+    ? item.seasonFirstEpisode
+    : prior?.firstEpisode;
+  const entry: StreamPendingEntry = {
+    key,
+    site: item.site,
+    seriesId: item.seriesId,
+    ...(item.seriesTitle ?? prior?.seriesTitle ? { seriesTitle: item.seriesTitle ?? prior?.seriesTitle } : {}),
+    ...(item.seasonTitle ?? prior?.seasonTitle ? { seasonTitle: item.seasonTitle ?? prior?.seasonTitle } : {}),
+    ...(item.altTitle ?? prior?.altTitle ? { altTitle: item.altTitle ?? prior?.altTitle } : {}),
+    ...(firstEpisode ? { firstEpisode } : {}),
+    items,
+    firstSeenAt: prior?.firstSeenAt ?? now,
+    lastSeenAt: now,
+  };
+  return { ...store, [key]: entry };
+}
+
+/**
+ * The offset to propose: the site's own first episode of the season minus one
+ * (Crunchyroll's Apothecary S3 opens at E49 → 48). Without it, 0 — a held episode
+ * past the title's run says the numbering continues, not from where.
+ */
+export function suggestOffset(firstEpisode: number | undefined): number {
+  return Number.isInteger(firstEpisode) && (firstEpisode as number) > 1 ? (firstEpisode as number) - 1 : 0;
+}

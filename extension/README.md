@@ -11,10 +11,12 @@ browser's session, so a viewing on the TV or the phone counts too.
   an ADN page is open (on load, then every 15 minutes) — anything watched
   elsewhere is caught up on the next visit.
 - An episode counts when the site flags it fully watched, or past 85%.
-- The first time a (site, series, season) shows up, the popup asks which title
-  it is (watching first), with an episode offset for a site whose numbering
-  runs on across cours. Episodes held meanwhile are replayed after the
-  confirmation. Mappings live in anime-app's `user/stream_mappings.json`.
+- The first time a (site, series, season) shows up, anime-app holds its episodes
+  and the extension fires a Chrome notification (badge too) that opens the app's
+  **/stream-mappings** page, where the owner picks the title — watching first —
+  and an offset when the site's numbering runs on across cours (proposed from
+  Crunchyroll's own first episode of the season). Confirming replays the held
+  episodes.
 - First run starts from the last 24 hours, not the whole history.
 
 Install: `chrome://extensions` → Developer mode → **Load unpacked** → this

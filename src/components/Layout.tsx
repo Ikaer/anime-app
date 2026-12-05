@@ -74,6 +74,7 @@ const OTHER_NAV_GROUPS: NavGroup[] = [
       { href: '/connections', key: 'nav.connections' },
       { href: '/discrepancies', key: 'nav.discrepancies' },
       { href: '/precedence', key: 'nav.precedence' },
+      { href: '/stream-mappings', key: 'nav.streamMappings' },
     ],
   },
   {

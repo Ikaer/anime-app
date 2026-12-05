@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapEpisode, rankCandidates, streamKey } from '@/lib/domain/streamMapping';
+import { addPending, mapEpisode, rankCandidates, streamKey, suggestOffset } from '@/lib/domain/streamMapping';
 
 test('an offset renumbers a continued cour, and an episode before the cour is null — never clamped to 1', () => {
   assert.equal(mapEpisode({ offset: 12 }, 13), 1);
@@ -23,4 +23,21 @@ test('candidates: the title being watched comes first, the rest keep search orde
 test('keys are per site, series and season', () => {
   assert.equal(streamKey('crunchyroll', 'GG5H5XQX4', 'Season 1'), 'crunchyroll:GG5H5XQX4:season 1');
   assert.notEqual(streamKey('adn', '561', 1), streamKey('adn', '561', 2));
+});
+
+test('a held viewing is held ONCE however often it is re-reported, and titles follow the latest report', () => {
+  const item = { site: 'crunchyroll' as const, seriesId: 'G3K', seasonTitle: 'Saison 3', episode: 58, at: '2026-12-04T20:00:00Z' };
+  let store = addPending({}, 'k', item, '2026-12-04T20:15:00Z');
+  store = addPending(store, 'k', { ...item, seasonTitle: 'Season 3', seasonFirstEpisode: 49 }, '2026-12-04T20:30:00Z');
+  store = addPending(store, 'k', { ...item, seasonTitle: 'Season 3' }, '2026-12-04T20:45:00Z');
+  assert.equal(store.k.items.length, 1, 'replaying a duplicate would scrobble one viewing twice');
+  assert.equal(store.k.seasonTitle, 'Season 3');
+  assert.equal(store.k.firstEpisode, 49, 'a later report without it keeps the known first episode');
+  assert.equal(store.k.firstSeenAt, '2026-12-04T20:15:00Z');
+});
+
+test("the proposed offset is the season's first episode minus one, else 0", () => {
+  assert.equal(suggestOffset(49), 48);
+  assert.equal(suggestOffset(1), 0);
+  assert.equal(suggestOffset(undefined), 0);
 });

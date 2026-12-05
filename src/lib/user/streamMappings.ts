@@ -1,14 +1,26 @@
 /**
  * `user/stream_mappings.json` — the owner's confirmations of which title a
- * streaming-site season is (see `@/lib/domain/streamMapping`).
+ * streaming-site season is — and `user/stream_pending.json`, the episodes held
+ * until one is made (see `@/lib/domain/streamMapping`).
  *
- * ⚠️ Durable user data: each entry is a judgement the owner made once, and no
- * provider can re-supply it. Off the seven-slice join.
+ * ⚠️ Both are durable user data: a confirmation is a judgement made once, and a
+ * held episode is a viewing logged nowhere else yet. Off the seven-slice join.
  */
 import { dataFile, readJsonFile, writeJsonFile } from '@/lib/store/jsonStore';
-import type { StreamMapping, StreamMappings } from '@/lib/domain/streamMapping';
+import { getAnimeByCanonicalId, getAnimeForDisplay } from '@/lib/store';
+import { getTitleLanguage } from '@/lib/config/settings';
+import { searchCatalog } from '@/lib/domain/globalSearch';
+import { getEffectiveStatus } from '@/lib/domain/animeUtils';
+import {
+  addPending, rankCandidates,
+  type PendingItemInput, type StreamMapping, type StreamMappings, type StreamPending,
+} from '@/lib/domain/streamMapping';
 
 const FILE = dataFile('user/stream_mappings.json');
+const PENDING_FILE = dataFile('user/stream_pending.json');
+const MAX_CANDIDATES = 8;
+/** A bare "Season 1" / "Saison 2" names nothing — the series title is the query then. */
+const GENERIC_SEASON = /^(season|saison|part|partie)\s*\d+$/i;
 
 export function getStreamMappings(): StreamMappings {
   return readJsonFile<StreamMappings>(FILE, {});
@@ -25,4 +37,61 @@ export function removeStreamMapping(key: string): boolean {
   delete next[key];
   writeJsonFile(FILE, next);
   return true;
+}
+
+export function getStreamPending(): StreamPending {
+  return readJsonFile<StreamPending>(PENDING_FILE, {});
+}
+
+export function holdPendingItem(key: string, item: PendingItemInput): void {
+  writeJsonFile(PENDING_FILE, addPending(getStreamPending(), key, item, new Date().toISOString()));
+}
+
+export function removePending(key: string): boolean {
+  const all = getStreamPending();
+  if (!(key in all)) return false;
+  const next = { ...all };
+  delete next[key];
+  writeJsonFile(PENDING_FILE, next);
+  return true;
+}
+
+export interface StreamCandidate {
+  id: string;
+  title: string;
+  year?: number;
+  mediaType?: string;
+  poster?: string;
+  status: string | null;
+  numEpisodes: number | null;
+}
+
+/** Catalog titles a site season may be, the one being WATCHED first. */
+export function streamCandidates(titles: { seriesTitle?: string; seasonTitle?: string; altTitle?: string }): StreamCandidate[] {
+  const titleLang = getTitleLanguage();
+  const catalog = getAnimeForDisplay();
+  const seasonTitle = titles.seasonTitle && !GENERIC_SEASON.test(titles.seasonTitle.trim()) ? titles.seasonTitle : undefined;
+  const queries = [seasonTitle, titles.seriesTitle, titles.altTitle].filter((q): q is string => Boolean(q && q.trim()));
+  const seen = new Set<string>();
+  const hits = [];
+  for (const q of queries) {
+    for (const h of searchCatalog(q.replace(/\((saison|season)[^)]*\)/i, '').trim(), catalog, titleLang).animes) {
+      if (seen.has(h.id)) continue;
+      seen.add(h.id);
+      hits.push(h);
+    }
+  }
+  return rankCandidates(hits, id => {
+    const r = getAnimeByCanonicalId(id);
+    return r ? getEffectiveStatus(r) : undefined;
+  })
+    .slice(0, MAX_CANDIDATES)
+    .map(h => {
+      const r = getAnimeByCanonicalId(h.id);
+      return {
+        id: h.id, title: h.title, year: h.year, mediaType: h.mediaType, poster: h.poster,
+        status: r ? getEffectiveStatus(r) ?? null : null,
+        numEpisodes: r?.catalog.numEpisodes || null,
+      };
+    });
 }

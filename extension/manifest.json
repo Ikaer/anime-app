@@ -1,22 +1,49 @@
 {
   "manifest_version": 3,
   "name": "Anime Tracker — scrobbler",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reports the episodes watched on Crunchyroll and ADN to the owner's anime-app.",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://www.crunchyroll.com/*", "http://*/*"],
-  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.crunchyroll.com/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.crunchyroll.com/*"],
-      "js": ["crHistory.js", "cr.js"],
+      "matches": [
+        "https://www.crunchyroll.com/*"
+      ],
+      "js": [
+        "crHistory.js",
+        "cr.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://animationdigitalnetwork.com/*"],
-      "js": ["adn.js"],
+      "matches": [
+        "https://animationdigitalnetwork.com/*"
+      ],
+      "js": [
+        "adn.js"
+      ],
       "run_at": "document_idle"
     }
   ],
-  "action": { "default_popup": "popup.html", "default_title": "Anime Tracker" }
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Anime Tracker",
+    "default_icon": {
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "128": "icon128.png"
+  }
 }
