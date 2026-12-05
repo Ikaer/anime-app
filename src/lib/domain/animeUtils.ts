@@ -601,6 +601,25 @@ export function catalogWinnerOf(ordering: CatalogSource[]): CatalogSource | unde
  */
 export const DEFAULT_PERSONAL_PRECEDENCE: ProvenanceSource[] = ['simkl', 'mal', 'anilist'];
 
+/**
+ * Drop every EXTERNAL provider that is not connected from a personal
+ * precedence. `local` is left alone — whether it takes part is
+ * `resolveLocalPrecedence`'s question.
+ *
+ * ⚠️ Disconnecting a provider clears its token and nothing else: its slice
+ * (`personal/simkl.json`…) stays on disk on purpose, since SIMKL's `watched_at`
+ * is the only pre-log watch history. Left in the precedence, that FROZEN copy
+ * kept winning — live: SIMKL disconnected, Elaina set to « Abandonné » on MAL
+ * and AniList, the app still showing SIMKL's « En cours 1/12», and the nightly
+ * AniList push about to write it back.
+ */
+export function connectedPersonalPrecedence(
+  base: ProvenanceSource[],
+  isConnected: (id: ProvenanceSource) => boolean
+): ProvenanceSource[] {
+  return base.filter(id => id === 'local' || isConnected(id));
+}
+
 /** How the local tier sits relative to the external providers. */
 export type LocalPrecedenceMode = 'auto' | 'localTop' | 'localBottom';
 

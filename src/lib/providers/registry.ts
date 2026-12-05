@@ -24,6 +24,7 @@ import { getSimklAuthData } from '@/lib/providers/simkl/client';
 import { getAnilistAuthData } from '@/lib/providers/anilist/auth';
 import {
   DEFAULT_PERSONAL_PRECEDENCE,
+  connectedPersonalPrecedence,
   resolveLocalPrecedence,
 } from '@/lib/domain/animeUtils';
 import { getLocalPrecedenceMode, getLocalProviderEnabledMode } from '@/lib/config/settings';
@@ -104,14 +105,16 @@ export function isLocalProviderEnabled(): boolean {
 
 /**
  * The personal-state precedence actually in force: the default SIMKL > MAL >
- * AniList order, with `local` inserted (top/bottom) only when the local provider
+ * AniList order minus every provider that is not connected, with `local` inserted (top/bottom) only when the local provider
  * is enabled. When disabled, `local` is absent entirely so a stray
  * `personal/local.json` entry is never consulted. This is what
  * `store.ts` threads into `toAnimeRecord` (and folds into its row-cache key).
  */
 export function getResolvedPersonalPrecedence(): ProvenanceSource[] {
-  if (!isLocalProviderEnabled()) return DEFAULT_PERSONAL_PRECEDENCE;
-  return resolveLocalPrecedence(getLocalPrecedenceMode(), DEFAULT_PERSONAL_PRECEDENCE, {
+  // A disconnected provider's slice stays on disk (history) but decides nothing.
+  const base = connectedPersonalPrecedence(DEFAULT_PERSONAL_PRECEDENCE, isPersonalProviderEnabled);
+  if (!isLocalProviderEnabled()) return base;
+  return resolveLocalPrecedence(getLocalPrecedenceMode(), base, {
     hasWritableExternal: hasWritableExternal(),
   });
 }
