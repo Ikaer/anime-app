@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; width: 380px; margin: 0; padding: 10px; background: #15161a; color: #e5e7eb; }
+  h2 { font-size: 13px; margin: 12px 0 6px; color: #9ca3af; text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .muted { color: #9ca3af; }
+  .err { color: #f87171; }
+  .ok { color: #4ade80; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 4px; padding: 4px 8px; cursor: pointer; font: inherit; }
+  button.secondary { background: #374151; }
+  input { background: #0f1013; color: inherit; border: 1px solid #374151; border-radius: 4px; padding: 3px 6px; font: inherit; }
+  .pending { border: 1px solid #b45309; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
+  .cand { display: flex; gap: 6px; align-items: center; padding: 3px 0; cursor: pointer; }
+  .cand img { width: 28px; height: 40px; object-fit: cover; border-radius: 2px; }
+  .recent li { margin: 2px 0; }
+  ul { padding-left: 16px; margin: 0; }
+</style>
+</head>
+<body>
+  <div id="status"></div>
+  <div class="row" style="margin-top:6px"><button id="poll" class="secondary">Relire Crunchyroll</button></div>
+  <div id="pending"></div>
+  <h2>Derniers épisodes</h2>
+  <ul id="recent" class="recent"></ul>
+  <h2>Serveur anime-app</h2>
+  <div class="row"><input id="server" style="flex:1"><button id="save" class="secondary">OK</button></div>
+  <script src="popup.js"></script>
+</body>
+</html>

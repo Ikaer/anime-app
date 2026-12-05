@@ -80,6 +80,7 @@ const WRITE_MODULES = [
   '@/lib/reco/recoCreditStore',
   '@/lib/providers/anilist/airing',
   '@/lib/user/scrobble',
+  '@/lib/user/streamMappings',
 ].flatMap((p) => [p, p.replace(/^@\/lib\//, '**/'), p.replace(/^@\//, '**/')]);
 
 const GROUP_DELETE_MESSAGE =
@@ -157,7 +158,7 @@ export default defineConfig([
     // worse, another agent's half-finished edit fails THIS build. CI never sees
     // it, since a runner checks out fresh — so the failure would be local-only
     // and look like a phantom.
-    ignores: ['.claude/**'],
+    ignores: ['.claude/**', 'extension/**'],
   },
   ...nextVitals,
   {
