@@ -1108,5 +1108,21 @@
   "streamMap.col.series": "Série",
   "streamMap.col.season": "Saison",
   "streamMap.col.anime": "Anime",
-  "streamMap.col.offset": "Décalage"
+  "streamMap.col.offset": "Décalage",
+  "personalEdit.episodes": "Épisodes",
+  "episodes.loadFailed": "Impossible de charger les épisodes.",
+  "episodes.ep": "Ép. {n}",
+  "episodes.watchedOn": "vu le {date} ({source})",
+  "episodes.watchedUndated": "vu (sans date)",
+  "episodes.airedOn": "sorti le {date}",
+  "episodes.airsOn": "sort le {date}",
+  "episodes.unmarkConfirm": "Décocher l’ép. {n} ramène la progression à {progress}. Continuer ?",
+  "episodes.watched": "vus",
+  "episodes.lastAired": "Dernier ép. sorti le {date}",
+  "episodes.nextToday": "Ép. {n} aujourd’hui",
+  "episodes.nextIn": "Ép. {n} dans {days} j",
+  "episodes.none": "Nombre d’épisodes inconnu.",
+  "episodes.markAll": "Tout marquer vu",
+  "episodes.unmarkAll": "Tout démarquer",
+  "episodes.unmarkAllConfirm": "Tout démarquer ? La progression revient à 0 et les visionnages enregistrés pour ce titre sont effacés."
 }

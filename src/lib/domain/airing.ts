@@ -25,6 +25,12 @@ export interface AiringEntry {
   episodes: AiringEpisode[];
   /** Unix ms of the last refresh that covered this title. */
   fetchedAt: number;
+  /**
+   * Unix ms of the last FULL-schedule fetch (every episode, no window) — the
+   * detail page's episode strip asks for one the first time it opens a title.
+   * The cron's window refresh keeps it.
+   */
+  fullAt?: number;
 }
 
 /** `catalog/anilist_airing.json`, keyed by canonical id. */

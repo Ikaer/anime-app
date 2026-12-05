@@ -290,7 +290,7 @@ export default defineConfig([
             {
               // Episode log: the reader stays open, the writer is the reporters'.
               name: '@/lib/user/watchLog',
-              importNames: ['recordWatchEvent'],
+              importNames: ['recordWatchEvent', 'removeWatchEvents'],
               allowTypeImports: true,
               message: WATCH_LOG_WRITE_MESSAGE,
             },

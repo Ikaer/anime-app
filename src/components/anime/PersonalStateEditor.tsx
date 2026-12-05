@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import EpisodeStrip from './EpisodeStrip';
 import { RATING_INTENTS, type RatingIntent, type UserAnimeStatus } from '@/models/anime';
 import { useT, type TranslationKey } from '@/lib/i18n';
 import styles from './PersonalStateEditor.module.css';
@@ -12,11 +13,12 @@ import styles from './PersonalStateEditor.module.css';
  * title* to statused + scored, which is what first writes
  * `personal/local.json` for a local-only user.
  *
- * All three controls go through the same `PUT …/personal` endpoint → the
+ * Status and score go through the same `PUT …/personal` endpoint → the
  * `writePersonal` registry, so the edit fans out to whichever providers are
  * enabled and comes back with a per-provider outcome map. Rating and marking
  * watched stay two explicit acts — no auto-complete here (that's quick-rate's
- * whole point, not this page's).
+ * whole point, not this page's). Progress is the episode strip's
+ * (`EpisodeStrip`), which writes through `…/episodes`.
  */
 
 const STATUSES: UserAnimeStatus[] = ['watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch'];
@@ -37,8 +39,6 @@ interface Props {
    *  (`string`), so compare rather than narrow. */
   status?: string;
   score?: number;
-  progress?: number;
-  numEpisodes?: number;
   /** No writable external provider connected — so clearing a status is safe
    *  (nothing remote to diverge from). See `PersonalPatch` in personalWriters. */
   canClearStatus: boolean;
@@ -58,6 +58,8 @@ interface Props {
    * used in practice — two episodes in, the title has left the feed.
    */
   recoCredited?: boolean;
+  /** Labels above their controls — the hero column is too narrow for a label column. */
+  compact?: boolean;
   /** Re-run the page's `getServerSideProps` so the effective values re-read. */
   onWritten: () => void;
 }
@@ -65,20 +67,12 @@ interface Props {
 type Patch = { status?: UserAnimeStatus | null; score?: number; progress?: number };
 
 export default function PersonalStateEditor({
-  animeId, status, score, progress, numEpisodes, canClearStatus, ratingIntent, recoCredited, onWritten,
+  animeId, status, score, canClearStatus, ratingIntent, recoCredited, compact, onWritten,
 }: Props) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<string, WriteOutcome> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [progressDraft, setProgressDraft] = useState<string>(progress != null ? String(progress) : '');
-
-  // The page re-runs `getServerSideProps` after every write, so re-seed the draft
-  // from the authoritative value — otherwise a rejected/failed edit would leave
-  // the box showing a number the store never took.
-  useEffect(() => {
-    setProgressDraft(progress != null ? String(progress) : '');
-  }, [progress]);
 
   async function send(patch: Patch) {
     setBusy(true);
@@ -178,7 +172,7 @@ export default function PersonalStateEditor({
   );
 
   return (
-    <div className={styles.editor}>
+    <div className={`${styles.editor} ${compact ? styles.compact : ''}`}>
       <div className={styles.row}>
         <span className={styles.label}>{t('personalEdit.status')}</span>
         <div className={styles.controls}>
@@ -272,41 +266,13 @@ export default function PersonalStateEditor({
         </div>
       )}
 
+      {/* The episode strip replaced the progress number field: ticking an
+          episode IS the progress write (a scrobble), and the strip shows which
+          ones the log dated. */}
       <div className={styles.row}>
-        <span className={styles.label}>{t('personalEdit.progress')}</span>
+        <span className={styles.label}>{t('personalEdit.episodes')}</span>
         <div className={styles.controls}>
-          <input
-            className={styles.epInput}
-            type="number"
-            min={0}
-            max={numEpisodes || undefined}
-            value={progressDraft}
-            disabled={busy}
-            onChange={e => setProgressDraft(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-            // Commit on blur, not per-keystroke: each write is a full provider fan-out.
-            onBlur={() => {
-              const n = parseInt(progressDraft, 10);
-              if (Number.isNaN(n) || n < 0 || n === (progress ?? 0)) {
-                setProgressDraft(progress != null ? String(progress) : '');
-                return;
-              }
-              send({ progress: n });
-            }}
-          />
-          {numEpisodes ? <span className={styles.total}>/ {numEpisodes}</span> : null}
-          <button
-            type="button"
-            disabled={busy || (numEpisodes ? (progress ?? 0) >= numEpisodes : false)}
-            className={styles.chip}
-            onClick={() => {
-              const next = (progress ?? 0) + 1;
-              setProgressDraft(String(next));
-              send({ progress: next });
-            }}
-          >
-            {t('personalEdit.plusOne')}
-          </button>
+          <EpisodeStrip animeId={animeId} onWritten={onWritten} />
         </div>
       </div>
 

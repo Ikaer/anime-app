@@ -9,6 +9,7 @@
  */
 import { dataFile, readJsonFile, writeJsonFile } from '@/lib/store/jsonStore';
 import { appendWatchEvent, type WatchEvent, type WatchLog } from '@/lib/domain/watchLog';
+import { withoutWatchEvents } from '@/lib/domain/episodeStrip';
 
 const WATCH_LOG_FILE = dataFile('user/watch_log.json');
 
@@ -24,4 +25,17 @@ export function recordWatchEvent(canonicalId: string, event: WatchEvent): boolea
   const { log, added } = appendWatchEvent(getWatchLog(), canonicalId, event);
   if (added) writeJsonFile(WATCH_LOG_FILE, log);
   return added;
+}
+
+/**
+ * Drop a title's rows for one episode, or all of them — the owner unticking on
+ * the detail page. ⚠️ Deletes durable user data, so only that explicit act
+ * calls it. Returns whether anything was removed.
+ */
+export function removeWatchEvents(canonicalId: string, episode?: number): boolean {
+  const log = getWatchLog();
+  const next = withoutWatchEvents(log, canonicalId, episode);
+  if (next === log) return false;
+  writeJsonFile(WATCH_LOG_FILE, next);
+  return true;
 }

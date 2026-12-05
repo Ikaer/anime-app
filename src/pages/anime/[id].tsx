@@ -318,9 +318,11 @@ export default function AnimeDetailPage({ anime, similar, related, cast, origins
               </p>
             )}
           </div>
-          {/* Third column, sitting under the action buttons of the topbar. */}
-          {((anime.catalog.genres && anime.catalog.genres.length > 0) || (anime.catalog.studios && anime.catalog.studios.length > 0)) && (
-            <div className="head-meta">
+          {/* Third column, sitting under the action buttons of the topbar:
+              genres and studios, then the personal editor — moved up from its
+              own section far down the page, because it is what a visit is
+              usually FOR (tick an episode, set a score). */}
+          <div className="head-meta">
               {anime.catalog.genres && anime.catalog.genres.length > 0 && (
                 <div className="head-chips">
                   {/* One chip for the whole group, not one per genre: the list is
@@ -340,8 +342,21 @@ export default function AnimeDetailPage({ anime, similar, related, cast, origins
                   ))}
                 </div>
               )}
-            </div>
-          )}
+              {/* The bootstrap surface — the only place an unstatused catalog
+                  title can become statused + scored. */}
+              <div className="head-personal">
+                <PersonalStateEditor
+                  animeId={anime.id}
+                  status={effStatus}
+                  score={effScore}
+                  canClearStatus={canClearStatus}
+                  recoCredited={recoCredited}
+                  ratingIntent={anime.ratingIntent}
+                  compact
+                  onWritten={() => router.replace(router.asPath, undefined, { scroll: false })}
+                />
+              </div>
+          </div>
         </header>
 
         {/* ---------- Cast (AniList) & Staff (AniList) — a row of their own,
@@ -459,19 +474,8 @@ export default function AnimeDetailPage({ anime, similar, related, cast, origins
         {/* ---------- Personal state reconciliation (the point of this page) ---------- */}
         <section className="section">
           <h2>{t('detail.personalState')}</h2>
-          {/* The bootstrap surface — the only place an unstatused catalog title can
-              become statused + scored. */}
-          <PersonalStateEditor
-            animeId={anime.id}
-            status={effStatus}
-            score={effScore}
-            progress={effProgress}
-            numEpisodes={anime.catalog.numEpisodes}
-            canClearStatus={canClearStatus}
-            recoCredited={recoCredited}
-            ratingIntent={anime.ratingIntent}
-            onWritten={() => router.replace(router.asPath, undefined, { scroll: false })}
-          />
+          {/* The editor itself lives in the hero (see there); this section keeps
+              the per-provider reading of what it wrote. */}
           {/* One row per provider, not a MAL/SIMKL column pair — the same long
               format the /discrepancies page uses, so a fourth provider costs a
               row rather than a column. */}
@@ -707,7 +711,8 @@ export default function AnimeDetailPage({ anime, similar, related, cast, origins
         .poster.noimg { height: 308px; display: flex; align-items: center; justify-content: center;
           background: var(--bg-secondary); color: var(--text-muted); }
         .head-info { flex: 1 1 auto; min-width: 0; }
-        .head-meta { flex: 0 0 320px; display: flex; flex-direction: column; gap: 0.6rem; }
+        .head-meta { flex: 0 0 440px; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+        .head-personal { margin-top: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--border-color); }
         .head-info h1 { margin: 0 0 0.4rem; font-size: 1.9rem; line-height: 1.2; }
         .alt { color: var(--text-secondary); font-size: 1rem; }
         .alt.ja { color: var(--text-muted); }

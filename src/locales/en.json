@@ -1108,5 +1108,21 @@
   "streamMap.col.series": "Series",
   "streamMap.col.season": "Season",
   "streamMap.col.anime": "Anime",
-  "streamMap.col.offset": "Offset"
+  "streamMap.col.offset": "Offset",
+  "personalEdit.episodes": "Episodes",
+  "episodes.loadFailed": "Could not load the episodes.",
+  "episodes.ep": "Ep. {n}",
+  "episodes.watchedOn": "watched {date} ({source})",
+  "episodes.watchedUndated": "watched (no date)",
+  "episodes.airedOn": "aired {date}",
+  "episodes.airsOn": "airs {date}",
+  "episodes.unmarkConfirm": "Unticking ep. {n} brings the progress back to {progress}. Continue?",
+  "episodes.watched": "watched",
+  "episodes.lastAired": "Last ep. aired {date}",
+  "episodes.nextToday": "Ep. {n} today",
+  "episodes.nextIn": "Ep. {n} in {days} d",
+  "episodes.none": "Episode count unknown.",
+  "episodes.markAll": "Mark all watched",
+  "episodes.unmarkAll": "Unmark all",
+  "episodes.unmarkAllConfirm": "Unmark everything? The progress goes back to 0 and the viewings logged for this title are erased."
 }

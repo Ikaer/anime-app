@@ -1,0 +1,27 @@
+/* SIMKL's row of episode ticks, in the detail page's hero. Wraps into a grid
+   rather than scrolling: the hero column is ~440px, room for ~11 per line. */
+.strip { display: flex; flex-direction: column; gap: 0.5rem; }
+.info { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; color: var(--text-secondary); font-size: 0.8rem; }
+.grid { display: flex; flex-wrap: wrap; gap: 5px; }
+.ep {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.78rem; font-variant-numeric: tabular-nums; font-weight: 600;
+  background: var(--bg-tertiary); color: var(--text-secondary);
+  border: 1px solid var(--border-color); cursor: pointer; padding: 0;
+}
+.ep:hover:not(:disabled) { border-color: var(--accent-primary); color: var(--text-primary); }
+.watched { background: #e5e7eb; color: #111827; border-color: #e5e7eb; }
+.watched:hover:not(:disabled) { background: #fca5a5; border-color: #fca5a5; color: #111827; }
+.future { background: transparent; border-style: dashed; color: var(--text-muted); cursor: default; }
+.ep:disabled { opacity: 0.6; }
+.nav { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-muted); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; font-size: 0.8rem; }
+.link {
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+  color: var(--text-secondary); text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.link:hover:not(:disabled) { color: var(--text-primary); }
+.link:disabled { opacity: 0.4; cursor: default; }
+.count { color: var(--text-primary); font-weight: 600; }
+.error { color: #f87171; font-size: 0.8rem; }

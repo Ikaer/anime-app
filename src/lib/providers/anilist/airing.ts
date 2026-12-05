@@ -28,7 +28,7 @@ import { dataFile, readJsonFile, writeJsonFile } from '@/lib/store/jsonStore';
 import { getAnimeForDisplay } from '@/lib/store';
 import { toNum } from '@/lib/store/registry';
 import { getEffectiveStatus } from '@/lib/domain/animeUtils';
-import { mergeAiringWindow, type AiringEpisode, type AiringStore } from '@/lib/domain/airing';
+import { mergeAiringWindow, type AiringEntry, type AiringEpisode, type AiringStore } from '@/lib/domain/airing';
 import { anilistQuery } from './client';
 import type { AnimeRecord } from '@/models/anime';
 
@@ -74,6 +74,48 @@ export function getAiringStore(): AiringStore {
 /** AniList's own resolved id first, then the crosswalk's (which may be SIMKL's mirror). */
 export function anilistIdOf(anime: AnimeRecord): number | undefined {
   return anime.sources.anilist?.anilist_id ?? toNum(anime.crosswalk.anilist);
+}
+
+/** A full schedule older than this is re-asked for a show still airing. */
+const FULL_STALE_MS = 24 * 3600 * 1000;
+
+/**
+ * The WHOLE schedule of one title (no window), for the detail page's episode
+ * strip — "last episode aired on …" on a finished show the cron never covers.
+ * Asked once per title, again only while it airs and the copy is a day old.
+ * Same root query as the refresh, its window opened to every instant. Returns
+ * the stored entry; a failure leaves the store alone (the strip renders
+ * without dates).
+ */
+export async function ensureFullSchedule(anime: AnimeRecord, now = Date.now()): Promise<AiringEntry | undefined> {
+  const store = getAiringStore();
+  const prior = store[anime.id];
+  const airing = anime.catalog.airingStatus !== 'finished_airing';
+  if (prior?.fullAt && (!airing || now - prior.fullAt < FULL_STALE_MS)) return prior;
+  const anilistId = anilistIdOf(anime);
+  if (!anilistId) return prior;
+  const fresh: AiringEpisode[] = [];
+  try {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const data = await anilistQuery<AiringQueryResult>(AIRING_QUERY, {
+        ids: [anilistId], from: 0, to: 2147483647, page,
+      });
+      for (const s of data?.Page?.airingSchedules ?? []) fresh.push({ episode: s.episode, airingAt: s.airingAt });
+      if (!data?.Page?.pageInfo?.hasNextPage) break;
+    }
+  } catch (error) {
+    console.warn(`[airing] full schedule failed for ${anime.id}:`, error);
+    return prior;
+  }
+  const entry: AiringEntry = {
+    anilistId,
+    episodes: mergeAiringWindow(prior?.episodes, fresh, { from: -1, to: 2147483647 }),
+    fetchedAt: prior?.fetchedAt ?? now,
+    fullAt: now,
+  };
+  // Re-read: the cron may have written while AniList answered.
+  writeJsonFile(AIRING_FILE, { ...getAiringStore(), [anime.id]: entry });
+  return entry;
 }
 
 export interface AiringRefreshResult {
@@ -150,6 +192,7 @@ export async function refreshAiringSchedules(now = Date.now()): Promise<AiringRe
       // size of what actually has a schedule.
       if (!prior && fresh.length === 0) continue;
       next[canonicalId] = {
+        ...prior,
         anilistId,
         episodes: mergeAiringWindow(prior?.episodes, fresh, window),
         fetchedAt: now,
