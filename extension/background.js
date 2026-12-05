@@ -42,6 +42,7 @@ async function pollCrunchyroll() {
     var rows = await crHistory(session, 50);
     await ingest('crunchyroll', rows, session);
     await refreshPending('crunchyroll', rows, session);
+    await relabelRecent(rows);
   } catch (e) {
     await setStatus('crunchyroll', { error: String((e && e.message) || e) });
   }
@@ -164,6 +165,25 @@ function siteLabel(it) {
   if (!season || season === series) return series || it.seriesId;
   if (series && season.toLowerCase().indexOf(series.toLowerCase()) === -1) return series + ' — ' + season;
   return season;
+}
+
+/**
+ * Lines written before the labels named the series read « Season 1 E9 ». The
+ * history still carries the same viewing (same date), so they are renamed from
+ * it — only those whose label is a bare season, never one already naming a title.
+ */
+async function relabelRecent(rows) {
+  var s = await get(['recent']);
+  var recent = s.recent || [];
+  var changed = false;
+  recent.forEach(function (x) {
+    if (!/^(season|saison)\s*\d+\s+E\d+$/i.test(x.label || '')) return;
+    var row = rows.find(function (r) { return r.datePlayed === x.at; });
+    if (!row) return;
+    x.label = siteLabel({ seriesTitle: row.seriesTitle, seasonTitle: row.seasonTitle, seriesId: row.seriesId }) + ' E' + row.episode;
+    changed = true;
+  });
+  if (changed) await set({ recent: recent });
 }
 
 async function badge() {
