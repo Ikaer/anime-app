@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getAnimeForDisplay } from '@/lib/store';
+import { addWarmer } from '@/lib/store/warm';
 import { getTagVocabulary } from '@/lib/domain/tagVocabulary';
 
 /**
@@ -8,6 +9,11 @@ import { getTagVocabulary } from '@/lib/domain/tagVocabulary';
  * for a few kilobytes of answer; the build and its identity-keyed memo live in
  * `domain/tagVocabulary.ts`, which also owns the rank floor the filter uses.
  */
+// Rebuilt in the background after a store write — see `store/warm.ts`.
+addWarmer('tags', () => {
+  getTagVocabulary(getAnimeForDisplay());
+});
+
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', ['GET']);

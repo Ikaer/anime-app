@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getAnimeForDisplay } from '@/lib/store';
+import { addWarmer } from '@/lib/store/warm';
 import { getGenreVocabulary } from '@/lib/domain/genreVocabulary';
 
 /**
@@ -11,6 +12,11 @@ import { getGenreVocabulary } from '@/lib/domain/genreVocabulary';
  * MCP `list_genres` tool.
  */
 export type { GenreFacet, GenreVocabulary } from '@/lib/domain/genreVocabulary';
+
+// Rebuilt in the background after a store write — see `store/warm.ts`.
+addWarmer('genres', () => {
+  getGenreVocabulary(getAnimeForDisplay());
+});
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {

@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { parseUrlList } from '@/lib/url/narrowingParams';
 import { getAnimeForDisplay } from '@/lib/store';
+import { addWarmer } from '@/lib/store/warm';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { applyNarrowingFilters, getStatusFilterKey, getEffectiveScore, sortAnimeRecords } from '@/lib/domain/animeUtils';
 import { buildAffinityIndex, buildAnticipationIndex, type AffinityIndex } from '@/lib/reco/affinity';
@@ -41,6 +42,16 @@ function getMarks(all: AnimeRecord[]) {
   affinityCache.set(all, built);
   return built;
 }
+
+/**
+ * Rebuilt in the background after every store write (`store/warm.ts`), so the
+ * first list load after a sync, a rating or a cast fetch is a Map lookup rather
+ * than the full mark build — ~0.4 s locally, several seconds on the NAS. A cast
+ * fetch counts: it moves the favourite-people index, which is part of the key.
+ */
+addWarmer('listMarks', () => {
+  getMarks(getAnimeForDisplay());
+});
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
