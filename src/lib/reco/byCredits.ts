@@ -107,6 +107,16 @@ function catalogIdf(catalog: AnimeRecord[]): IdfMaps {
 }
 
 /**
+ * Builds the catalog-wide maps `computeSimilarByCredits` memoizes on `catalog`'s
+ * identity, so the background warm-up after a store write (`store/warm.ts`) can
+ * pay them instead of the next detail page.
+ */
+export function warmSimilarByCredits(catalog: AnimeRecord[]): void {
+  catalogIdf(catalog);
+  buildRelationIndex(catalog);
+}
+
+/**
  * Top-`limit` catalog anime most similar to `target` by shared studios +
  * technical staff. IDF is computed over the FULL catalog (target included — its
  * credits are part of the document frequency); the target and its

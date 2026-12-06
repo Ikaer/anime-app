@@ -1,17 +1,16 @@
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useEffect, useState } from 'react';
 import type { GetServerSideProps } from 'next';
-import { getAnimeByCanonicalId, getAnimeForDisplay, resolveByMalId, isCanonicalId, getAnilistCast } from '@/lib/store';
+import { getAnimeByCanonicalId, resolveByMalId, isCanonicalId, getAnilistCast } from '@/lib/store';
 import type { AnimeRecord, AnimeCatalog, AniListCharacterEntry, AniListStaffEntry, Discrepancy, ProvenanceSource, ProviderPersonalState } from '@/models/anime';
 import { posterUrl, getEffectiveStatus, getEffectiveScore, getEffectiveProgress, formatUserStatus, formatSeason, getPrimaryTitle, getSecondaryTitle, catalogFieldOrigins, type CatalogFieldOrigin } from '@/lib/domain/animeUtils';
-import { groupStaffByTier, getStaffAffinity, pickStaffAffinity, type StaffRoleTier } from '@/lib/domain/staffRole';
+import { groupStaffByTier, type StaffRoleTier } from '@/lib/domain/staffRole';
 import { getCatalogPrecedenceByField, getTitleLanguage } from '@/lib/config/settings';
 import { generateGoogleORQuery, generateJustWatchQuery } from '@/lib/domain/searchLinks';
-import { computeSimilarByCredits, type SimilarByCredits } from '@/lib/reco/byCredits';
+import type { DetailContext } from '@/lib/domain/detailContext';
 import type { TitleLanguage } from '@/lib/url/viewDefaults';
-import { buildRelationIndex, resolveRelations } from '@/lib/domain/relations';
-import { getFranchiseIndex } from '@/lib/domain/franchise';
 import { canClearStatus } from '@/lib/providers/registry';
 import { getRecoCreditSet } from '@/lib/reco/recoCreditStore';
 import { RefreshButton } from '@/components/shared';
@@ -23,13 +22,6 @@ import { useT, type TFunction, type TranslationKey } from '@/lib/i18n';
  * A relation, projected for display. Lean on purpose: a resolved relation holds
  * the whole target record, and shipping ~20 of those would dwarf the page.
  */
-interface RelatedItem {
-  id: string;
-  title: string;
-  picture?: string;
-  relation: string;
-}
-
 interface Props {
   anime: AnimeRecord;
   /**
@@ -41,12 +33,6 @@ interface Props {
    * headline. Same reason the credits page takes it as a prop.
    */
   titleLang: TitleLanguage;
-  similar: SimilarByCredits[];
-  /** Relations from BOTH providers, resolved to canonical ids — see
-   *  `domain/relations.ts`. MAL's `catalog.relatedAnime` alone covers 48 titles
-   *  catalog-wide, so reading it directly left this section blank almost
-   *  everywhere. */
-  related: RelatedItem[];
   /** Cached cast, or `null` when this title has never been fetched — the
    *  CastSection then fills it once from AniList. Passed separately from
    *  `anime` because cast lives in its own slice, off the hydration path
@@ -67,23 +53,6 @@ interface Props {
   /** « Vu grâce à la reco » — read here rather than off the record, because the
    *  flag is deliberately off the seven-slice join (see `reco/recoCredit.ts`). */
   recoCredited: boolean;
-  /**
-   * `{ staffId: count }` — how many of the user's statused titles each headline
-   * (T1) credit on this title also holds a T1 credit on, for the "N dans ta
-   * liste" mark. Only entries clearing `STAFF_AFFINITY_MIN` are sent.
-   *
-   * **Empty on a title the user has already watched**, deliberately: measured,
-   * the mark fires on 56% of T1 rows there (of course a watched show's staff
-   * recur in your list) versus 15.8% on unseen ones, where it is a genuine
-   * discovery signal rather than decoration.
-   */
-  staffAffinity: Record<number, number>;
-  /**
-   * How many titles the franchise containing this one holds (`FRANCHISE_RELATIONS`
-   * scope). Only its size is needed — the link to `/franchise/[id]` is offered
-   * when it is >1, and that page does the grouping again for itself.
-   */
-  franchiseSize: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -147,9 +116,28 @@ function discLine(
     .join(' · ');
 }
 
-export default function AnimeDetailPage({ anime, similar, related, cast, origins, canClearStatus, recoCredited, staffAffinity, titleLang, franchiseSize }: Props) {
+export default function AnimeDetailPage({ anime, cast, origins, canClearStatus, recoCredited, titleLang }: Props) {
   const t = useT();
   const router = useRouter();
+  // The catalog-wide sections, fetched once the page has painted — see
+  // `domain/detailContext.ts`. Tagged with the id it belongs to, so a hop to
+  // another title never shows the previous one's sections while its own load;
+  // a refresh of the same title (new `anime` object) refetches and keeps the old
+  // sections on screen meanwhile.
+  const [context, setContext] = useState<{ id: string; data: DetailContext } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/anime/animes/${anime.id}/context`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: DetailContext | null) => { if (live && data) setContext({ id: anime.id, data }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [anime]);
+  const ctx = context?.id === anime.id ? context.data : null;
+  const similar = ctx?.similar ?? [];
+  const related = ctx?.related ?? [];
+  const staffAffinity = ctx?.staffAffinity ?? {};
+  const franchiseSize = ctx?.franchiseSize ?? 1;
   const poster = posterUrl(anime.catalog, 'large') || '';
   const en = anime.catalog.alternativeTitles?.en;
   const ja = anime.catalog.alternativeTitles?.ja;
@@ -937,31 +925,17 @@ export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
   if (!anime) {
     return { notFound: true };
   }
-  // Similar-by-credits reads catalog fields (studios/staff) only, so the
-  // personal-state cache caveat doesn't apply — the shared cached catalog is fine.
-  const catalog = getAnimeForDisplay();
-  const titleLang = getTitleLanguage();
-  const similar = computeSimilarByCredits(anime, catalog, titleLang, 3);
-  // Relations resolve against that same array — the page already had it in hand,
-  // so both providers' edges cost nothing extra here.
-  const related = resolveRelations(anime, buildRelationIndex(catalog)).map(r => ({
-    id: r.record.id,
-    title: getPrimaryTitle(r.record, titleLang),
-    picture: r.record.catalog.mainPicture?.medium,
-    relation: r.formatted,
-  }));
   // AnimeRecord carries many optional/undefined fields; Next can't serialize
   // `undefined`, so round-trip through JSON to drop them.
   // Cast is read straight from its own slice — never fetched here, so the page
   // render stays free of external calls. A miss (`null`) is filled client-side
   // by CastSection, once, and is cached for every later view.
   const cast = getAnilistCast(raw)?.characters ?? null;
+  const titleLang = getTitleLanguage();
   return {
     props: {
       anime: JSON.parse(JSON.stringify(anime)),
       titleLang,
-      similar: JSON.parse(JSON.stringify(similar)),
-      related: JSON.parse(JSON.stringify(related)),
       cast: cast ? JSON.parse(JSON.stringify(cast)) : null,
       // Built under the RESOLVED per-field ordering (`/settings` overrides
       // layered over the shipped defaults) — the same map `getAnimeForDisplay`
@@ -976,21 +950,6 @@ export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
       // A separate read, not `anime.recoCredited`: keeping the flag off the
       // record is what stops a write here from invalidating the row cache.
       recoCredited: getRecoCreditSet().has(anime.id),
-      // "N dans ta liste" on the headline credits — deliberately EMPTY once the
-      // title is statused. Measured, the mark fires on 56% of T1 rows on a
-      // watched title (its staff recur in your list by definition) against 15.8%
-      // on an unseen one, where it actually reads as a reason to watch. The
-      // index itself is memoized on `catalog`'s identity, so this is a map
-      // lookup on all but the first view after a slice changes.
-      staffAffinity: getEffectiveStatus(anime)
-        ? {}
-        : pickStaffAffinity(anime.sources.anilist?.staff || [], getStaffAffinity(catalog)),
-      // Only the COUNT — enough to decide whether to offer the watch-order link,
-      // and the index is memoized on `catalog`'s identity, so this is a map
-      // lookup on all but the first detail view after a slice changes. A title
-      // with no in-catalog franchise edges is in no component and is its own
-      // franchise of one, which reads as 1 and offers nothing.
-      franchiseSize: (getFranchiseIndex(catalog).get(anime.id) ?? [anime]).length,
     },
   };
 };

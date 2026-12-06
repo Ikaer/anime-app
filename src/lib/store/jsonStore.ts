@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { resolveDataPath } from '@/lib/store/bootstrap';
 import { recordStoreRead } from '@/lib/store/perf';
+import { processShared } from '@/lib/store/processShared';
 
 /**
  * The JSON-file store that stands in for a database. Every persisted file lives
@@ -83,13 +84,12 @@ function assertMigratedLayout(): void {
 //
 // Parsing the big slice files (catalog/mal.json ≈ 40MB, catalog/anilist.json
 // ≈ 26MB) dominates every cold read path, so parsed values are cached per file,
-// keyed on `mtimeMs + size`. A stat call per read keeps the cache honest across
-// bundles: in a production Next build the api and page bundles each hold their
-// own module instance, but a write from either one bumps the file's mtime, so
-// the other bundle's next read re-parses. (Same-bundle writes also delete the
-// entry directly in `writeJsonFile`, which covers the theoretical case of two
-// same-size writes landing within one mtime tick — from the writing bundle's
-// own perspective.)
+// keyed on `mtimeMs + size`. In production the map is ONE per process, shared
+// by the API and page bundles (`processShared`), so a file parsed by an API
+// route is already parsed for the detail page. The stat call per read still
+// keeps it honest against anything writing the folder from outside, and
+// `writeJsonFile` deletes the entry directly, which covers two same-size writes
+// landing within one mtime tick.
 //
 // SHARED-REFERENCE CONTRACT: every caller of `readJsonFile` may now receive the
 // same parsed object as other callers. Mutate-then-write is safe (the write
@@ -104,7 +104,7 @@ interface ParseCacheEntry {
   size: number;
   value: unknown;
 }
-const parseCache = new Map<string, ParseCacheEntry>();
+const parseCache = processShared('parseCache', () => new Map<string, ParseCacheEntry>());
 
 /** Reads a JSON file, falling back to `defaultValue` when missing or unparseable. */
 export function readJsonFile<T>(filePath: string, defaultValue: T): T {
@@ -154,9 +154,23 @@ export function writeJsonFile<T>(filePath: string, data: T): void {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
     // Evict rather than store `data`: callers may keep mutating the object they
     // just wrote; the next read re-parses what's actually on disk.
-    parseCache.delete(filePath);
+    const wasCached = parseCache.delete(filePath);
+    writeListener?.(filePath, wasCached);
   } catch (error) {
     console.error(`Error writing ${filePath}:`, error);
     throw error;
   }
+}
+
+/**
+ * Told about every successful write, with whether the file had been parsed
+ * before (i.e. whether anything in this process reads it). One listener, set by
+ * `warm.ts` — a callback rather than an import, because the warm-up reads the
+ * rows and the row assembly imports this module.
+ */
+type WriteListener = (filePath: string, wasCached: boolean) => void;
+let writeListener: WriteListener | null = null;
+
+export function setWriteListener(listener: WriteListener): void {
+  writeListener = listener;
 }

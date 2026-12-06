@@ -20,6 +20,7 @@ import { getResolvedPersonalPrecedence } from '@/lib/providers/registry';
 import { getRegistry, toNum } from '@/lib/store/registry';
 import { getCachedRows, setCachedRows, changedCacheInputs } from '@/lib/store/recordCache';
 import { beginRowsCall } from '@/lib/store/perf';
+import { addWarmer } from '@/lib/store/warm';
 import {
   getAllAnime,
   getAllAnilistMeta,
@@ -217,3 +218,8 @@ export function getAnimeByCanonicalId(canonicalId: string): AnimeRecord | undefi
   );
 }
 
+// After a write, the rows are rebuilt in the background rather than by the next
+// request — see `warm.ts`. First in line: every derived index warms off them.
+addWarmer('rows', () => {
+  getAnimeForDisplay();
+});
