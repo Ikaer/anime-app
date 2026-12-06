@@ -1605,7 +1605,24 @@ sequel stays in `toWatch` rather than appearing twice.
 Plex → Settings → Webhooks (Plex Pass). Multipart with the JSON in a `payload` part, so
 `bodyParser: false` and a small parser in the route. Only `media.scrobble` (~90% of the
 runtime, or a scrub past it), only an episode or a film, only from a library whose TITLE is
-in `plexAnimeLibraries` (default `Anime`) — `TV Shows` belongs to the future tv-app.
+in `plexAnimeLibraries` (default `Anime`) — `TV Shows` belongs to tv-show-app
+(`D:\Workspaces\tv-show-app`, NAS port 12355, its own second webhook).
+
+- **Anime FILMS sit in Plex's general `Movies` library**, not in `Anime` (35 of its 312 resolve
+  to an anime on the live server: AKIRA, Paprika, Kimi no Na wa…). So a film from a
+  `plexMovieLibraries` library (default `Movies`) is taken too, but ONLY when its tmdb movie id
+  resolves through anime-lists — routing is the pure [domain/plexLibrary.ts](src/lib/domain/plexLibrary.ts),
+  pinned in [tests/domain/plexLibrary.test.ts](tests/domain/plexLibrary.test.ts). ⚠️ A non-anime
+  film there answers `200 { ignored: 'not anime' }` and is NOT logged: it is the normal case, and
+  logging it as a failure would bury the `scrobble` channel under every Marvel film. An episode
+  from a film library is never taken.
+- **Ownership rule with tv-show-app (owner's decision, 2026-12-06):** both apps log the VIEWING of
+  an anime film (a fact; the duplicate is harmless), but its score and status are owned HERE.
+  tv-show-app reads them through `GET /api/anime/by-tmdb-movie?ids=…`
+  ([by-tmdb-movie.ts](src/pages/api/anime/by-tmdb-movie.ts)): `{ known: { [tmdbMovieId]: { id,
+  title, score, status, ratingIntent, path } } }`, an absent id = not an anime this app has,
+  same anime-lists resolution as the webhook, open CORS. ⚠️ TMDB MOVIE ids only — a tmdb tv id is
+  another id space and may collide.
 
 - ⚠️ **The payload's `Guid` array is the EPISODE's**, and the show appears only as an opaque
   `plex://show/…` guid (live-verified: Shiki ep 7 carried tvdb 2522181, the show is 172941).
@@ -2241,6 +2258,7 @@ meets on the site most of these titles come from.
 | `ANILIST_REDIRECT_URI` | AniList OAuth redirect URI |
 | `PLEX_URL` / `PLEX_TOKEN` | Plex server + `X-Plex-Token`, for the webhook's show-id lookup (settings win) |
 | `PLEX_ANIME_LIBRARIES` | Comma-separated Plex library titles treated as anime (default `Anime`) |
+| `PLEX_MOVIE_LIBRARIES` | Comma-separated Plex film library titles where anime films may sit, taken only when they resolve (default `Movies`) |
 
 ### Pages importing from `@/lib/store`
 

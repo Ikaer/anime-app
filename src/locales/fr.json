@@ -65,6 +65,7 @@
   "settings.field.plexUrl": "URL du serveur Plex",
   "settings.field.plexToken": "Token Plex",
   "settings.field.plexAnimeLibraries": "Bibliothèques anime (titres, séparés par des virgules)",
+  "settings.field.plexMovieLibraries": "Bibliothèques de films (seuls les films anime y sont comptés)",
   "settings.secretPlaceholder": "•••••••• (laisser vide pour conserver)",
   "settings.envPlaceholder": "Fourni par l'environnement",
   "settings.envManaged": "Défini par l'environnement",

@@ -49,6 +49,12 @@ export interface AppSettings {
   plexToken?: string;
   /** Comma-separated Plex library TITLES whose plays are anime (default `Anime`). */
   plexAnimeLibraries?: string;
+  /**
+   * Comma-separated Plex FILM library titles (default `Movies`) whose plays count
+   * here only when the film resolves to an anime — the owner's anime films sit in
+   * the general `Movies` library, which tv-show-app also reads.
+   */
+  plexMovieLibraries?: string;
   // ── Non-secret preferences: enum toggles, NOT secrets and
   //    with NO env backing, so they're kept out of SETTINGS_ENV_MAP/SECRET_FIELDS
   //    (echoed plainly, never redacted) and persisted via PREFERENCE_FIELDS. ──
@@ -94,7 +100,8 @@ export type EnvBackedField =
   | 'cronSecret'
   | 'plexUrl'
   | 'plexToken'
-  | 'plexAnimeLibraries';
+  | 'plexAnimeLibraries'
+  | 'plexMovieLibraries';
 
 export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   malClientId: 'MAL_CLIENT_ID',
@@ -107,6 +114,7 @@ export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   plexUrl: 'PLEX_URL',
   plexToken: 'PLEX_TOKEN',
   plexAnimeLibraries: 'PLEX_ANIME_LIBRARIES',
+  plexMovieLibraries: 'PLEX_MOVIE_LIBRARIES',
 };
 
 /**
@@ -272,6 +280,12 @@ export function getPlexToken(): string | undefined {
 /** Plex library titles whose plays are anime, lower-cased. Defaults to `anime`. */
 export function getPlexAnimeLibraries(): string[] {
   const raw = resolveSetting('plexAnimeLibraries') ?? 'Anime';
+  return raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+}
+
+/** Plex film library titles where an anime film may sit, lower-cased. Defaults to `movies`. */
+export function getPlexMovieLibraries(): string[] {
+  const raw = resolveSetting('plexMovieLibraries') ?? 'Movies';
   return raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 }
 

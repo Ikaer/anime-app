@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { buildCrosswalkIndexes } from '@/lib/store/registry';
 import { appendLog } from '@/lib/config/connectionLog';
-import { getPlexAnimeLibraries } from '@/lib/config/settings';
+import { getPlexAnimeLibraries, getPlexMovieLibraries } from '@/lib/config/settings';
+import { plexLibraryRole } from '@/lib/domain/plexLibrary';
 import { scrobble } from '@/lib/user/scrobble';
 import { getLibraryOrdering, getShowIds, isPlexConfigured, parsePlexGuids } from '@/lib/providers/plex/client';
 import { getMappingIndex } from '@/lib/providers/plex/mapping';
@@ -15,8 +16,12 @@ import { resolveEpisode, resolveMovie, schemeForOrdering, type MappingHit } from
  *
  * Only `media.scrobble` counts (Plex sends it at ~90% of the runtime, or when
  * the playhead is dragged past it), only for an episode or a film, and only from
- * a library whose TITLE is in `plexAnimeLibraries` (default `Anime`) — the
- * `TV Shows` library belongs to a future tv-app, and is ignored here.
+ * a library whose TITLE is in `plexAnimeLibraries` (default `Anime`) — or a FILM
+ * from a `plexMovieLibraries` one (default `Movies`) that resolves to an anime:
+ * the owner's anime films sit in the general film library, which tv-show-app
+ * also reads (its own webhook logs the viewing; the score/status of an anime
+ * film is owned here). Routing is `domain/plexLibrary.ts`. `TV Shows` belongs
+ * to tv-show-app and is ignored here.
  *
  * Resolution: the payload's `Guid` array is the EPISODE's, so the show's
  * tvdb/tmdb ids are asked of the Plex server (`plex/client.ts`), the library's
@@ -105,8 +110,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const meta = payload.Metadata ?? {};
   if (payload.event !== 'media.scrobble') return res.status(200).json({ ignored: 'event' });
   if (meta.type !== 'episode' && meta.type !== 'movie') return res.status(200).json({ ignored: 'type' });
-  const library = (meta.librarySectionTitle ?? '').trim().toLowerCase();
-  if (!getPlexAnimeLibraries().includes(library)) return res.status(200).json({ ignored: 'library' });
+  const role = plexLibraryRole(meta.librarySectionTitle, meta.type, getPlexAnimeLibraries(), getPlexMovieLibraries());
+  if (!role) return res.status(200).json({ ignored: 'library' });
 
   const label = meta.type === 'episode'
     ? `${meta.grandparentTitle ?? '?'} S${meta.parentIndex ?? '?'}E${meta.index ?? '?'}`
@@ -139,6 +144,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const tmdb = parsePlexGuids(meta.Guid).tmdb;
       detail = { tmdbMovie: tmdb };
       if (tmdb) hit = resolveMovie(index, tmdb);
+      // A general film library: most films are not anime, and that is no failure.
+      if (!hit && role === 'movies') return res.status(200).json({ ignored: 'not anime', tmdbMovie: tmdb ?? null });
     }
     if (!hit) return fail('no anime-lists entry for this show / season / episode', detail);
 

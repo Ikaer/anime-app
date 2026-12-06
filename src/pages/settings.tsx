@@ -38,7 +38,8 @@ type FieldName =
   | 'cronSecret'
   | 'plexUrl'
   | 'plexToken'
-  | 'plexAnimeLibraries';
+  | 'plexAnimeLibraries'
+  | 'plexMovieLibraries';
 
 type BootField = 'dataPath' | 'logsPath';
 
@@ -107,7 +108,7 @@ const GROUPS: { titleKey: TranslationKey; fields: FieldName[] }[] = [
     fields: ['anilistClientId', 'anilistClientSecret'],
   },
   { titleKey: 'settings.group.cron', fields: ['cronSecret'] },
-  { titleKey: 'settings.group.plex', fields: ['plexUrl', 'plexToken', 'plexAnimeLibraries'] },
+  { titleKey: 'settings.group.plex', fields: ['plexUrl', 'plexToken', 'plexAnimeLibraries', 'plexMovieLibraries'] },
 ];
 
 const SECRET_FIELDS: FieldName[] = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken'];
