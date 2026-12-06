@@ -27,7 +27,7 @@
   "activity.today": "Today",
   "activity.yesterday": "Yesterday",
   "activity.statusSection": "Status",
-  "activity.intro": "What you watched, newest first: one episode per row from Plex and the extension, plus each title's last SIMKL date for older history.",
+  "activity.intro": "What you watched, newest first: one episode per row from Plex, the extension and the app, plus the imported SIMKL history (\"mark all watched\" clicks are left out: their date is the click's).",
   "activity.statusHint": "None ticked = all of them. “Plan to watch” never appears here: nothing in it has been watched.",
   "activity.empty": "No activity for these filters.",
   "activity.unavailable": "No watch history available.",

@@ -1575,6 +1575,20 @@ sequel stays in `toWatch` rather than appearing twice.
   episode; anything else becomes `watching`. ⚠️ A duplicate (same episode within
   6 h — Plex and the extension can both see one viewing) writes NOTHING on either
   side. Not `/api/anime/watched`, which is quick edit's unrelated watched-list query.
+- **The pre-log history was backfilled once from a SIMKL dump** (2026-12-06, after SIMKL
+  was disconnected): `node scripts/import-simkl-watch-log.js <dataPath> <anime.json>
+  [--dry-run]`, the dump being `tv-show-app/scripts/simkl-dump.mjs`' raw
+  `/sync/all-items/anime?episode_watched_at=yes`. Rows carry `source: 'simkl'` — NOT a
+  `WatchSource`, so the scrobble route still refuses it, and `/activity` renders it like
+  SIMKL's own clock (no label). Rules in the pure [domain/simklLogImport.ts](src/lib/domain/simklLogImport.ts),
+  pinned in tests: ⚠️ a run of 3+ rows of one title under 5 min apart is a "mark all" click
+  and is dropped (2,916 rows — its date is the click's; the progress already says they were
+  seen), season 1 only, and ⚠️ a title whose SIMKL numbering runs past the local count is
+  skipped WHOLE (6: SIMKL folds Kara no Kyoukai's films into one entry, its K-On!! resolves
+  to a one-episode special). Never through `scrobble()` (that would write MAL/AniList per
+  row); through `appendWatchEvent`, so the 6 h rule held against the live rows and a re-run
+  adds nothing. Measured on the live store: 30 → 9,113 rows on 668 titles; the watch queue
+  unchanged except « vus récemment » gaining episode numbers.
 - ⚠️ **While SIMKL is connected it stays first in personal precedence and is
   score-only as a writer**, so a scrobbled progress does not show as the effective one
   until SIMKL is disconnected. Expected during the transition, not a bug.

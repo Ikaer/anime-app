@@ -27,7 +27,7 @@
   "activity.today": "Aujourd’hui",
   "activity.yesterday": "Hier",
   "activity.statusSection": "Statut",
-  "activity.intro": "Ce que tu as regardé, du plus récent au plus ancien : un épisode par ligne depuis Plex et l’extension, et la dernière date SIMKL de chaque titre pour l’historique plus ancien.",
+  "activity.intro": "Ce que tu as regardé, du plus récent au plus ancien : un épisode par ligne depuis Plex, l’extension et l’app, plus l’historique SIMKL importé (les « tout marquer vu » n’y figurent pas : leur date est celle du clic).",
   "activity.statusHint": "Aucun coché = tous. « À voir » n’apparaît jamais ici : rien n’y a été regardé.",
   "activity.empty": "Aucune activité pour ces filtres.",
   "activity.unavailable": "Aucun historique disponible.",

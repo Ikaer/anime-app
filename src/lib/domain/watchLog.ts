@@ -13,6 +13,7 @@
  */
 import type { UserAnimeStatus } from '@/models/anime';
 
+/** The live REPORTERS — what `scrobble()` and its route accept. */
 export type WatchSource = 'plex' | 'extension' | 'app';
 export const WATCH_SOURCES: readonly WatchSource[] = ['plex', 'extension', 'app'];
 
@@ -20,7 +21,12 @@ export interface WatchEvent {
   episode: number;
   /** ISO instant the episode was watched. */
   at: string;
-  source: WatchSource;
+  /**
+   * `simkl` = backfilled once from a SIMKL dump (`scripts/import-simkl-watch-log.js`),
+   * never a live reporter — hence not in `WATCH_SOURCES`, so the scrobble route
+   * still refuses it. `/activity` renders it like SIMKL's own clock: no label.
+   */
+  source: WatchSource | 'simkl';
 }
 
 /** `user/watch_log.json`, keyed by canonical id, each list oldest first. */
