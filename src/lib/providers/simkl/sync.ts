@@ -3,6 +3,7 @@
  * anime library, normalizes it to `SimklPersonalEntry` records and persists them
  * through the store. See docs/simkl/apirules.md for the protocol.
  */
+import { getSimklSyncMode } from '@/lib/config/settings';
 import { getSimklAuthData, isSimklTokenValid, getSimklCheckpoint, saveSimklCheckpoint, simklFetch, SimklCheckpoint } from '@/lib/providers/simkl/client';
 import { upsertSimklEntries, removeSimklEntries, getAllSimklEntries, buildCrosswalkIndexes } from '@/lib/store';
 import { mapSimklStatus } from '@/lib/providers/discrepancy';
@@ -133,6 +134,12 @@ async function reconcileDeletions(token: string): Promise<number> {
 }
 
 export async function performSimklSync(): Promise<SimklSyncResult> {
+  // Push-only: the account mirrors the app's edits and is never read back in.
+  // Gated here rather than at each caller (cron, refresh button, detail-page
+  // refresh) so none of them can pull a list that would decide nothing anyway.
+  if (getSimklSyncMode() === 'pushOnly') {
+    return { ok: true, phase: 'noop', added: 0, removed: 0, orphansSkipped: 0 };
+  }
   const authData = getSimklAuthData();
   const token = authData.token;
   if (!token || !isSimklTokenValid(token)) {

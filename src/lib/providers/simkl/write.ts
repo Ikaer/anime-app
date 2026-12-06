@@ -1,8 +1,9 @@
 /**
- * SIMKL writes (server-only) — the deliberate exception to the otherwise
- * read-only SIMKL integration. **Two user-initiated operations, and only those:
- * a rating, and a removal from the list.** Nothing automatic ever writes to
- * SIMKL, and sync remains one-way in. See docs/simkl/apirules.md.
+ * SIMKL writes (server-only). **Three user-initiated operations: a rating, a
+ * status (list move), and a removal from the list.** In `twoWay` mode (SIMKL
+ * read in, first in precedence) only the rating and the removal run — the
+ * writer narrows status away; in `pushOnly` mode the app is the source of truth
+ * and its status + score are mirrored out. See docs/simkl/apirules.md.
  *
  * Removal is here rather than excluded-on-principle because SIMKL sits FIRST in
  * personal precedence: clearing MAL + AniList while leaving SIMKL's entry would
@@ -17,7 +18,20 @@
  * request body + SIMKL response are logged so the first live write is auditable.
  */
 import { getSimklAuthData, isSimklTokenValid, simklPost } from '@/lib/providers/simkl/client';
-import { SourceIds } from '@/models/anime';
+import { SourceIds, type UserAnimeStatus } from '@/models/anime';
+
+/**
+ * The app's (MAL) status vocabulary → SIMKL's `/sync/add-to-list` `to` values.
+ * A total map over `UserAnimeStatus`, so a sixth status would be a compile
+ * error here rather than a silent miss.
+ */
+export const SIMKL_LIST_FOR_STATUS: Record<UserAnimeStatus, string> = {
+  watching: 'watching',
+  completed: 'completed',
+  on_hold: 'hold',
+  dropped: 'dropped',
+  plan_to_watch: 'plantowatch',
+};
 
 export interface SimklRatingResult {
   ok: boolean;                 // remote write succeeded AND item was matched
@@ -97,6 +111,48 @@ export async function pushSimklRating(
       return { ok: true, matched: true, status: res.status, bucket: secondary };
     }
 
+    return {
+      ok: false,
+      matched: false,
+      status: res.status,
+      error: res.status >= 400 ? `SIMKL ${res.status}: ${res.text}` : 'SIMKL did not match this title',
+    };
+  } catch (error) {
+    return { ok: false, matched: false, error: error instanceof Error ? error.message : 'Unknown SIMKL error' };
+  }
+}
+
+/**
+ * Move one anime to a SIMKL list (`/sync/add-to-list`) — the status half of the
+ * push-only mirror. Same matching and bucket self-correction as the rating:
+ * `ids.mal`, `shows` first for anything but a movie.
+ */
+export async function pushSimklStatus(
+  malId: number,
+  status: UserAnimeStatus,
+  opts: { simklId?: number; mediaType?: string } = {},
+): Promise<SimklRatingResult> {
+  const { token } = getSimklAuthData();
+  if (!token || !isSimklTokenValid(token)) {
+    return { ok: false, matched: false, error: 'Not authenticated with SIMKL' };
+  }
+  const to = SIMKL_LIST_FOR_STATUS[status];
+  if (!to) return { ok: false, matched: false, error: `No SIMKL list for status ${status}` };
+
+  const ids: SourceIds = { mal: malId };
+  if (opts.simklId) ids.simkl = opts.simklId;
+  const item: Record<string, unknown> = { to, ids };
+
+  try {
+    const [primary, secondary] = bucketOrder(opts.mediaType);
+    let res = await attempt('/sync/add-to-list', primary, item, token.access_token);
+    if (res.status >= 200 && res.status < 300 && !res.unmatched) {
+      return { ok: true, matched: true, status: res.status, bucket: primary };
+    }
+    res = await attempt('/sync/add-to-list', secondary, item, token.access_token);
+    if (res.status >= 200 && res.status < 300 && !res.unmatched) {
+      return { ok: true, matched: true, status: res.status, bucket: secondary };
+    }
     return {
       ok: false,
       matched: false,

@@ -39,10 +39,14 @@ import {
   setRatingIntent,
 } from '@/lib/store';
 import { updateMalListStatus, deleteMalListEntry } from '@/lib/providers/mal/write';
-import { pushSimklRating, removeSimklEntry } from '@/lib/providers/simkl/write';
+import { pushSimklRating, pushSimklStatus, removeSimklEntry } from '@/lib/providers/simkl/write';
 import { pushAnilistEntry, deleteAnilistEntry } from '@/lib/providers/anilist/write';
-import { isPersonalProviderEnabled } from '@/lib/providers/registry';
-import { supportsDimension, type PersonalDimension } from '@/lib/providers/capabilities';
+import { isPersonalWriterEnabled, isPushOnlyProvider } from '@/lib/providers/registry';
+import {
+  PROVIDER_CAPABILITIES,
+  supportsDimension,
+  type PersonalDimension,
+} from '@/lib/providers/capabilities';
 
 /**
  * The provider-neutral edit. `score` 0 clears the rating; `status: null` clears
@@ -90,8 +94,8 @@ interface WriteContext {
 
 /**
  * A writer carries no enablement of its own: "is this provider usable right
- * now?" is `isPersonalProviderEnabled` in [registry.ts](registry.ts), the single
- * predicate over the capability descriptors + auth files.
+ * now?" is `isPersonalWriterEnabled` in [registry.ts](registry.ts) — the read
+ * predicate `isPersonalProviderEnabled` plus a connected push-only provider.
  */
 interface PersonalWriter {
   id: ProvenanceSource;
@@ -173,15 +177,19 @@ const malWriter: PersonalWriter = {
   },
 };
 
-// ── SIMKL ────────────────────────────────────────────────────────────────────
-// Score-only, and that is DECLARED (`write: ['score']`) rather than enforced
-// here: `writePersonal` narrows the patch to the dimensions the descriptor
-// admits, so a status/progress patch never reaches these functions and is
-// reported as `unsupported` instead of silently dropped. Bumps the local SIMKL
-// entry first — SIMKL-first `getEffectiveScore` needs it — then pushes.
+// ── SIMKL ──────────────────────────────────────────────────────────────────
+// Two modes (`simklSyncMode`, read through `isPushOnlyProvider`):
+//  - two-way: score-only by DECLARATION (`write: ['score']`) — `writePersonal`
+//    narrows status/progress away and reports them `unsupported`. Bumps the
+//    local SIMKL entry first (it is first in precedence), then pushes.
+//  - push-only: status + score (`pushOnlyWrite`), and the local slice is never
+//    touched. `personal/simkl.json` is then the frozen pre-log history (its
+//    `watched_at` feeds /activity) and is out of precedence, so writing it
+//    would only blur that history; a removal leaves it alone for the same reason.
 const simklWriter: PersonalWriter = {
   id: 'simkl',
   writeLocal({ canonicalId }, patch) {
+    if (isPushOnlyProvider('simkl')) return;
     if (patch.score === undefined) return;
     const entries = getAllSimklEntries();
     const entry = entries[canonicalId];
@@ -190,19 +198,31 @@ const simklWriter: PersonalWriter = {
     upsertSimklEntries([entry]);
   },
   async writeRemote({ record }, patch) {
-    if (patch.score === undefined) return { ok: true, matched: false }; // unreachable: narrowed away
     const malId = malIdOf(record);
     if (malId === undefined) return { ok: false, error: 'No MAL id for this title' };
-    const result = await pushSimklRating(malId, patch.score, {
+    const opts = {
       simklId: record?.sources.simkl?.simkl_id,
       mediaType: record?.catalog.mediaType,
-    });
-    return { ok: result.ok, matched: result.matched, error: result.error };
+    };
+    // Status first: moving an entry to `completed` on SIMKL marks its episodes
+    // watched, and the rating then lands on an entry that exists.
+    if (patch.status) {
+      const result = await pushSimklStatus(malId, patch.status, opts);
+      if (!result.ok) return { ok: false, matched: result.matched, error: result.error };
+      // SIMKL caps POSTs at 1 req/s per client.
+      if (patch.score !== undefined) await new Promise(r => setTimeout(r, 1100));
+    }
+    if (patch.score !== undefined) {
+      const result = await pushSimklRating(malId, patch.score, opts);
+      return { ok: result.ok, matched: result.matched, error: result.error };
+    }
+    return { ok: true, matched: true };
   },
   // Removal is NOT narrowed away by the score-only `write` declaration: that
-  // lists patch *dimensions*, and removing an entry is not one. SIMKL has to
-  // participate — it is precedence rank 0, so an entry left behind here would
-  // keep supplying a status after every other provider cleared theirs.
+  // lists patch *dimensions*, and removing an entry is not one. In two-way mode
+  // SIMKL has to participate — it is precedence rank 0, so an entry left behind
+  // here would keep supplying a status after every other provider cleared
+  // theirs. In push-only mode it participates because it mirrors the app.
   async deleteRemote({ record }) {
     const malId = malIdOf(record);
     if (malId === undefined) return { ok: false, error: 'No MAL id for this title' };
@@ -213,6 +233,7 @@ const simklWriter: PersonalWriter = {
     return { ok: result.ok, matched: result.matched, error: result.error };
   },
   deleteLocal({ canonicalId }) {
+    if (isPushOnlyProvider('simkl')) return;
     removeSimklEntries([canonicalId]);
   },
 };
@@ -305,6 +326,17 @@ function patchDimensions(patch: PersonalPatch): PersonalDimension[] {
 }
 
 /**
+ * Does this provider apply `dim` right now? Its declared `write`, or its
+ * `pushOnlyWrite` while it is set to push-only.
+ */
+function writesDimension(id: ProvenanceSource, dim: PersonalDimension): boolean {
+  if (isPushOnlyProvider(id)) {
+    return PROVIDER_CAPABILITIES[id].personal?.pushOnlyWrite?.includes(dim) ?? false;
+  }
+  return supportsDimension(id, dim);
+}
+
+/**
  * The slice of a patch one provider will actually apply, per its declared
  * `write` dimensions. Narrowing here — once, from the descriptor — is what keeps
  * a writer from having to know its own capabilities, and what makes the
@@ -317,7 +349,7 @@ function narrowPatch(id: ProvenanceSource, patch: PersonalPatch): {
   const applied: PersonalPatch = {};
   const unsupported: PersonalDimension[] = [];
   for (const dim of patchDimensions(patch)) {
-    if (!supportsDimension(id, dim)) unsupported.push(dim);
+    if (!writesDimension(id, dim)) unsupported.push(dim);
     else if (dim === 'status') applied.status = patch.status;
     else if (dim === 'score') applied.score = patch.score;
     else applied.progress = patch.progress;
@@ -341,7 +373,9 @@ export async function writePersonal(
   options?: { only?: ProvenanceSource }
 ): Promise<WritePersonalResult> {
   const record = getAnimeByCanonicalId(canonicalId);
-  let active = REGISTRY.filter(w => isPersonalProviderEnabled(w.id));
+  // Writer enablement, not read enablement: a push-only SIMKL is out of every
+  // read but still receives every edit.
+  let active = REGISTRY.filter(w => isPersonalWriterEnabled(w.id));
   // Restrict the fan-out to a single writer — the discrepancies page's
   // "Apply SIMKL" action, which must touch only the one target provider and
   // never the others (or SIMKL itself, which is the source here, not a target).

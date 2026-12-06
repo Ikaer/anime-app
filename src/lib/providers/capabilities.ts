@@ -69,6 +69,14 @@ export interface PersonalCapability {
    */
   write: readonly PersonalDimension[];
   /**
+   * The dimensions written when the provider is set to **push-only** (see
+   * `isPushOnlyProvider` in registry.ts), replacing `write`. Absent = the
+   * provider has no push-only mode. SIMKL's `write` is score-only because its
+   * list is read back in and sits first in precedence; once it is a mirror of
+   * the app instead, the status goes out too.
+   */
+  pushOnlyWrite?: readonly PersonalDimension[];
+  /**
    * Can a status be **cleared** (`PersonalPatch.status = null`)? Distinct from
    * writing `status`: every external provider models removal as a DELETE of the
    * whole list entry, taking the score and progress with it, which is why this
@@ -161,6 +169,10 @@ export const PROVIDER_CAPABILITIES: Record<ProvenanceSource, ProviderCapabilitie
       // while leaving SIMKL's entry would leave `getEffectiveStatus` still
       // returning a status, i.e. a clear that visibly does nothing.
       write: ['score'],
+      // Push-only mode (`simklSyncMode`): the app is the truth and SIMKL a
+      // mirror, so the status goes out too (POST /sync/add-to-list). Progress
+      // stays out — SIMKL tracks it per episode (/sync/history), not as a count.
+      pushOnlyWrite: ['score', 'status'],
       clearStatus: true, // POST /sync/history/remove
     },
   },

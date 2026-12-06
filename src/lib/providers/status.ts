@@ -34,6 +34,7 @@ import {
 } from '@/lib/config/settings';
 import {
   isPersonalProviderEnabled,
+  isPushOnlyProvider,
   getResolvedPersonalPrecedence,
 } from '@/lib/providers/registry';
 import {
@@ -65,6 +66,8 @@ export interface ProviderStatus {
   configured: boolean;
   /** Does this provider's personal role participate right now? */
   enabled: boolean;
+  /** Push-only (SIMKL's `simklSyncMode`): edits mirrored out, nothing read in. */
+  pushOnly: boolean;
   userName?: string;
   /** Rows in this provider's personal slice. 0 for a catalog-only provider. */
   entryCount: number;
@@ -150,6 +153,7 @@ export function getProviderStatuses(): ProviderStatusResponse {
       // An external provider is enabled by its token; `local` by the settings.
       // Asked of the single predicate, never re-derived here.
       enabled: caps.personal !== undefined && isPersonalProviderEnabled(id),
+      pushOnly: isPushOnlyProvider(id),
       entryCount: readEntryCount(id),
       precedenceRank: precedence.indexOf(id),
     };

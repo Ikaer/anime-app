@@ -95,11 +95,14 @@ const ProviderCard: React.FC<ProviderCardProps> = ({ status, role, authControl, 
     const personal = status.personal;
     if (authChip) chips.push(authChip);
     chips.push(t(personal.listCoverage === 'full' ? 'provider.coverage.full' : 'provider.coverage.subset'));
+    // Push-only: the list is no longer read, and the write set is the mode's.
+    const write = status.pushOnly ? personal.pushOnlyWrite ?? personal.write : personal.write;
+    if (status.pushOnly) chips.push(t('provider.pushOnly'));
     chips.push(
-      personal.write.length === 0
+      write.length === 0
         ? t('provider.readOnly')
         : t('provider.writes', {
-            dimensions: personal.write
+            dimensions: write
               .map(d => t(`provider.dimension.${d}` as TranslationKey))
               .join(', '),
           })

@@ -27,7 +27,7 @@ import {
   connectedPersonalPrecedence,
   resolveLocalPrecedence,
 } from '@/lib/domain/animeUtils';
-import { getLocalPrecedenceMode, getLocalProviderEnabledMode } from '@/lib/config/settings';
+import { getLocalPrecedenceMode, getLocalProviderEnabledMode, getSimklSyncMode } from '@/lib/config/settings';
 import {
   PROVIDER_IDS,
   isExternalPersonalProvider,
@@ -63,9 +63,34 @@ export function isProviderConnected(id: ProvenanceSource): boolean {
  * second definition to drift.
  */
 export function isPersonalProviderEnabled(id: ProvenanceSource): boolean {
-  if (isExternalPersonalProvider(id)) return isProviderConnected(id);
+  if (isExternalPersonalProvider(id)) return isProviderConnected(id) && !isPushOnlyProvider(id);
   if (id === 'local') return isLocalProviderEnabled();
   return false;
+}
+
+/**
+ * Is this provider set to **push-only** — its account used to mirror the app's
+ * edits out, and for nothing else? Only SIMKL can be (`simklSyncMode`), the
+ * account it replaced as the source of truth when the app took over.
+ *
+ * A push-only provider is NOT enabled in the sense above: it leaves the personal
+ * precedence, the discrepancy map, every sync and the status card's "active",
+ * exactly like a disconnected one — its frozen `personal/simkl.json` must not
+ * win again (see `connectedPersonalPrecedence`). It differs from disconnected in
+ * one place only: `isPersonalWriterEnabled`, the writer registry's filter.
+ */
+export function isPushOnlyProvider(id: ProvenanceSource): boolean {
+  return id === 'simkl' && getSimklSyncMode() === 'pushOnly';
+}
+
+/**
+ * Does an edit fan out to this provider? Every enabled provider, plus a
+ * connected push-only one. Deliberately a SECOND predicate rather than a branch
+ * inside the first: reads and writes are the two things push-only separates, so
+ * each caller has to say which one it means. Only `writers.ts` asks this.
+ */
+export function isPersonalWriterEnabled(id: ProvenanceSource): boolean {
+  return isPersonalProviderEnabled(id) || (isPushOnlyProvider(id) && isProviderConnected(id));
 }
 
 /**
@@ -76,7 +101,9 @@ export function isPersonalProviderEnabled(id: ProvenanceSource): boolean {
  */
 export function hasWritableExternal(): boolean {
   return PROVIDER_IDS.some(
-    id => isExternalPersonalProvider(id) && isWritableProvider(id) && isProviderConnected(id)
+    // Enabled, not merely connected: a push-only SIMKL holds none of the user's
+    // state, so on its own it must still leave `local` on (auto) to hold it.
+    id => isExternalPersonalProvider(id) && isWritableProvider(id) && isPersonalProviderEnabled(id)
   );
 }
 

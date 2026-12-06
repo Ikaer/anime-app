@@ -58,10 +58,12 @@ interface BootFieldStatus {
 
 type LocalEnabled = 'auto' | 'on' | 'off';
 type LocalPrecedence = 'auto' | 'localTop' | 'localBottom';
+type SimklSyncMode = 'twoWay' | 'pushOnly';
 
 interface PreferencesStatus {
   localProviderEnabled: LocalEnabled;
   localPrecedenceMode: LocalPrecedence;
+  simklSyncMode: SimklSyncMode;
   resolved: {
     enabled: boolean;
     hasWritableExternal: boolean;
@@ -94,6 +96,7 @@ interface SettingsResponse {
 
 const LOCAL_ENABLED_OPTIONS: LocalEnabled[] = ['auto', 'on', 'off'];
 const LOCAL_PRECEDENCE_OPTIONS: LocalPrecedence[] = ['auto', 'localTop', 'localBottom'];
+const SIMKL_SYNC_MODE_OPTIONS: SimklSyncMode[] = ['twoWay', 'pushOnly'];
 
 const BOOT_FIELDS: BootField[] = ['dataPath', 'logsPath'];
 
@@ -136,6 +139,7 @@ export default function SettingsPage() {
   );
   const [localEnabled, setLocalEnabled] = useState<LocalEnabled>('auto');
   const [localPrecedence, setLocalPrecedence] = useState<LocalPrecedence>('auto');
+  const [simklSyncMode, setSimklSyncMode] = useState<SimklSyncMode>('twoWay');
   // Keyed by catalog field, holding the WINNER only. The full ordering is
   // rebuilt on save via `catalogOrderingWithWinner` — the store keeps arrays
   // (the shape the merge consumes) while the control asks the one question that
@@ -178,6 +182,7 @@ export default function SettingsPage() {
     );
     setLocalEnabled(resp.preferences?.localProviderEnabled ?? 'auto');
     setLocalPrecedence(resp.preferences?.localPrecedenceMode ?? 'auto');
+    setSimklSyncMode(resp.preferences?.simklSyncMode ?? 'twoWay');
     // Prefill from RESOLVED, not stored: a field the user never touched still
     // has a winner (its shipped pin, or the global default), and showing that
     // is the point — the form states who wins today, not who was overridden.
@@ -213,6 +218,7 @@ export default function SettingsPage() {
           ...bootValues,
           localProviderEnabled: localEnabled,
           localPrecedenceMode: localPrecedence,
+          simklSyncMode,
           // Every configurable field, always — the server sanitizes the no-ops
           // away, so "back to default" needs no separate clear action.
           catalogPrecedence: Object.fromEntries(
@@ -234,7 +240,7 @@ export default function SettingsPage() {
     } catch {
       setStatus('error');
     }
-  }, [values, bootValues, localEnabled, localPrecedence, catalogWinners, data, applyResponse, saveView, viewDraft]);
+  }, [values, bootValues, localEnabled, localPrecedence, simklSyncMode, catalogWinners, data, applyResponse, saveView, viewDraft]);
 
   const toggleDefaultMediaType = useCallback((type: string, checked: boolean) => {
     setViewTouched(true);
@@ -385,6 +391,25 @@ export default function SettingsPage() {
                     </div>
                   );
                 })}
+                {group.titleKey === 'settings.group.simkl' && (
+                  <div className="field">
+                    <label htmlFor="simklSyncMode">{t('settings.field.simklSyncMode')}</label>
+                    <div className="input-row">
+                      <select
+                        id="simklSyncMode"
+                        value={simklSyncMode}
+                        onChange={e => setSimklSyncMode(e.target.value as SimklSyncMode)}
+                      >
+                        {SIMKL_SYNC_MODE_OPTIONS.map(o => (
+                          <option key={o} value={o}>{t(`settings.simklSyncMode.${o}` as TranslationKey)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="hints">
+                      <span className="resolved">{t(`settings.simklSyncMode.${simklSyncMode}.hint` as TranslationKey)}</span>
+                    </div>
+                  </div>
+                )}
               </section>
             ))}
 

@@ -11,6 +11,7 @@ import {
   resolveSetting,
   getLocalProviderEnabledMode,
   getLocalPrecedenceMode,
+  getSimklSyncMode,
   getStoredCatalogPrecedence,
   getCatalogPrecedenceByField,
   sanitizeCatalogPrecedence,
@@ -108,6 +109,7 @@ function handleGet(req: NextApiRequest, res: NextApiResponse) {
     preferences: {
       localProviderEnabled: getLocalProviderEnabledMode(),
       localPrecedenceMode: getLocalPrecedenceMode(),
+      simklSyncMode: getSimklSyncMode(),
       resolved: {
         enabled: isLocalProviderEnabled(),
         hasWritableExternal: hasWritableExternal(),

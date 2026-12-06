@@ -20,6 +20,7 @@ import {
 
 export type { LocalPrecedenceMode };
 export type LocalProviderEnabled = 'auto' | 'on' | 'off';
+export type SimklSyncMode = 'twoWay' | 'pushOnly';
 
 /**
  * Tier 1 — runtime app settings: every configurable value *except* the data/log
@@ -62,6 +63,8 @@ export interface AppSettings {
   localProviderEnabled?: LocalProviderEnabled;
   /** Where the local tier sits in personal-state precedence. `auto` resolves via the same predicate. */
   localPrecedenceMode?: LocalPrecedenceMode;
+  /** SIMKL account use: `twoWay` (sync in + precedence) or `pushOnly` (edits mirrored out, nothing read). */
+  simklSyncMode?: SimklSyncMode;
   /**
    * Per-field catalog precedence (E5), layered over the shipped
    * `CATALOG_PRECEDENCE_BY_FIELD`. Sparse: only the fields the user actually
@@ -131,11 +134,12 @@ export const SETTINGS_FIELDS = Object.keys(SETTINGS_ENV_MAP) as EnvBackedField[]
  * backing. Persisted alongside the secret fields in `settings.json`, but handled
  * separately (own valid-value validation, echoed plainly, never redacted).
  */
-export type PreferenceField = 'localProviderEnabled' | 'localPrecedenceMode';
+export type PreferenceField = 'localProviderEnabled' | 'localPrecedenceMode' | 'simklSyncMode';
 
 export const PREFERENCE_VALUES: Record<PreferenceField, readonly string[]> = {
   localProviderEnabled: ['auto', 'on', 'off'],
   localPrecedenceMode: ['auto', 'localTop', 'localBottom'],
+  simklSyncMode: ['twoWay', 'pushOnly'],
 };
 
 export const PREFERENCE_FIELDS = Object.keys(PREFERENCE_VALUES) as PreferenceField[];
@@ -143,6 +147,7 @@ export const PREFERENCE_FIELDS = Object.keys(PREFERENCE_VALUES) as PreferenceFie
 export const PREFERENCE_DEFAULTS: Record<PreferenceField, string> = {
   localProviderEnabled: 'auto',
   localPrecedenceMode: 'auto',
+  simklSyncMode: 'twoWay',
 };
 
 /**
@@ -304,6 +309,18 @@ export function getLocalProviderEnabledMode(): LocalProviderEnabled {
 
 export function getLocalPrecedenceMode(): LocalPrecedenceMode {
   return readPreference<LocalPrecedenceMode>('localPrecedenceMode');
+}
+
+/**
+ * How a connected SIMKL account is used. `twoWay` (default) is the historical
+ * integration: SIMKL's list is synced in and sits first in personal precedence.
+ * `pushOnly` keeps the token for ONE thing — mirroring the app's own status and
+ * score edits out to SIMKL — while SIMKL reads decide nothing: out of the
+ * personal precedence, no sync pulls its list, `personal/simkl.json` stays the
+ * frozen pre-log history it became on disconnect. See `registry.ts`.
+ */
+export function getSimklSyncMode(): SimklSyncMode {
+  return readPreference<SimklSyncMode>('simklSyncMode');
 }
 
 /** The user's stored catalog-precedence overrides alone, sanitized. */
