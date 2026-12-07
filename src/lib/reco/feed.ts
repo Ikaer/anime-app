@@ -26,6 +26,8 @@ import {
   computeIdfSet,
   popularityScale,
   meanScale,
+  crowdExposure,
+  startYearValue,
   buildFieldProfileSet,
   discriminativeProfilesBuilder,
   fieldMatch,
@@ -72,6 +74,16 @@ export interface FeedOptions {
    * becomes "which of my drops do the things I love say I should retry".
    */
   pool?: FeedPool;
+  /**
+   * « Compenser l'ancienneté » — divide each candidate's crowd backers by how
+   * much of its crowd it has had TIME to collect (`crowdExposure`). Crowd
+   * recommendations accumulate over years, so without it a 2013 title carries
+   * ~4× the MAL backers of an equally-liked 2024 one, and the feed leans old
+   * (measured 2026-12-07: 57% of the owner's scored completions are 2020+,
+   * against 15% of the feed's TV top 40). An on/off rather than a weight so
+   * the two orders can be compared directly.
+   */
+  crowdAge?: boolean;
 }
 
 export type FeedPool = 'unseen' | 'dropped';
@@ -232,6 +244,25 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
    */
   const favPeople = getFavPeopleIndex();
 
+  /**
+   * Per-candidate crowd exposure, measured against the day the edges were
+   * counted (`lastRefresh`), memoized because a popular target is reached by
+   * dozens of seeds. `1` everywhere when the correction is off, so the two
+   * loops below need no branch.
+   */
+  const asOf = data.lastRefresh ? Date.parse(data.lastRefresh) : Date.now();
+  const exposureCache = { mal: new Map<string, number>(), anilist: new Map<string, number>() };
+  const exposure = (candId: string, src: 'mal' | 'anilist'): number => {
+    if (!options.crowdAge) return 1;
+    const cache = exposureCache[src];
+    let e = cache.get(candId);
+    if (e === undefined) {
+      e = crowdExposure(byId.get(candId)?.catalog.startDate, asOf, TUNING.CROWD_AGE_TAU[src]);
+      cache.set(candId, e);
+    }
+    return e;
+  };
+
   // Accumulate affinity from edges, grouped by originating seed.
   const acc = new Map<string, Accumulator>();
   const bump = (candId: string, seedId: string, contribution: number, backers: number) => {
@@ -252,7 +283,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
     for (const edge of edges) {
       if (edge.hop === 2 && !options.nicheMode) continue; // 2-hop only in niche mode
       const lambda = edge.hop === 2 ? TUNING.NICHE_DAMPING : 1;
-      bump(edge.id, seedId, edge.num * weight * lambda, edge.num);
+      bump(edge.id, seedId, edge.num * weight * lambda / exposure(edge.id, 'mal'), edge.num);
     }
   }
 
@@ -280,7 +311,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
     if (!seed || typeof seedScore !== 'number' || seedScore < threshold) continue;
     const weight = seedWeight(seedScore, threshold) * seedGapBonus(seed, seedScore);
     for (const edge of edges) {
-      bumpAnilist(edge.id, seedId, edge.num * weight, edge.num);
+      bumpAnilist(edge.id, seedId, edge.num * weight / exposure(edge.id, 'anilist'), edge.num);
       if (!acc.has(edge.id)) acc.set(edge.id, { affinity: 0, perSeed: new Map() });
     }
   }
@@ -324,6 +355,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
   let maxUsers: number = TUNING.POPULARITY_FLOOR;
   let minUsers: number = Infinity;
   const poolMeans: number[] = [];
+  const poolYears: number[] = [];
   for (const [candId, a] of acc) {
     const anime = byId.get(candId);
     if (!anime) continue; // not hydrated yet — skip
@@ -353,12 +385,24 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
     if (users < minUsers) minUsers = users;
     // Only rated candidates enter the scale; an unrated one lands on the floor.
     if (anime.catalog.mean != null) poolMeans.push(anime.catalog.mean);
+    const year = startYearValue(anime.catalog.startDate);
+    if (year != null) poolYears.push(year);
   }
   const crowdDenom = Math.log(1 + maxRaw) || 1;
   const anilistCrowdDenom = Math.log(1 + maxAnilistRaw) || 1;
   // Min-max, NOT a bare ratio — see `popularityScale`.
   const popValue = popularityScale(minUsers, maxUsers);
   const meanValue = meanScale(poolMeans);
+  // `recency`: the start date as a percentile of the pool, `meanScale`'s
+  // reasoning — the pool is dense in 2010-2025 with a long tail back to the
+  // sixties, and a percentile spends the range where candidates actually sit.
+  const recencyValue = meanScale(poolYears);
+
+  /** States a boost in the explain, so a corrected card says why it moved. */
+  const withAge = (text: string, candId: string, src: 'mal' | 'anilist'): string => {
+    const e = exposure(candId, src);
+    return e < 0.995 ? `${text} ${t('recoDetail.crowdAged', { factor: (1 / e).toFixed(1) })}` : text;
+  };
 
   // Pass 2: score each candidate as `Σ weight · normalizedSourceValue`, and
   // retain the per-source breakdown for the on-demand "Pourquoi ?" explain.
@@ -399,6 +443,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
         + TUNING.REJECTION_MIX.studio * negStudioM.score
         + TUNING.REJECTION_MIX.staffT1 * negStaffM.score,
       communityScore: meanValue(anime.catalog.mean),
+      recency: recencyValue(startYearValue(anime.catalog.startDate)),
       popularity: popValue(users),
     };
 
@@ -428,8 +473,8 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
       if (!prev || staffRoleTier(s.role) < staffRoleTier(prev.role)) staffById.set(s.id, s);
     }
     const details: Partial<Record<RecoSource, string | undefined>> = {
-      crowd: allSeedTitles.length ? t('recoDetail.crowd', { titles: allSeedTitles.join(', ') }) : undefined,
-      anilistCrowd: anilistAllTitles.length ? t('recoDetail.anilistCrowd', { titles: anilistAllTitles.join(', ') }) : undefined,
+      crowd: allSeedTitles.length ? withAge(t('recoDetail.crowd', { titles: allSeedTitles.join(', ') }), candId, 'mal') : undefined,
+      anilistCrowd: anilistAllTitles.length ? withAge(t('recoDetail.anilistCrowd', { titles: anilistAllTitles.join(', ') }), candId, 'anilist') : undefined,
       suggestions: values.suggestions ? t('recoDetail.suggestions') : undefined,
       genre: genreM.matched.length ? (genreM.matched as string[]).join(', ') : undefined,
       studio: studioM.matched.length
@@ -451,6 +496,7 @@ export function computeFeed(options: FeedOptions): RecommendationItem[] {
       communityScore: anime.catalog.mean != null
         ? t('recoDetail.communityScore', { mean: anime.catalog.mean.toFixed(2) })
         : undefined,
+      recency: anime.catalog.startDate ? t('recoDetail.recency', { date: anime.catalog.startDate.slice(0, 7) }) : undefined,
       rejection: (() => {
         // Staff names resolve against the candidate's T1 credits specifically:
         // `staffById` keeps whichever credit came last for a person with several

@@ -468,6 +468,7 @@ export interface McpRecommendation extends McpAnimeCard {
 export interface RecommendParams {
   limit?: number;
   nicheMode?: boolean;
+  crowdAge?: boolean;
   threshold?: number;
   diversity?: number;
   mediaTypes?: string[];
@@ -605,6 +606,7 @@ export function recommend(params: RecommendParams, titleLang: TitleLanguage): Re
 
   const ranked = computeFeed({
     nicheMode: params.nicheMode ?? false,
+    crowdAge: params.crowdAge ?? false,
     threshold: params.threshold ?? null,
     diversity: params.diversity ?? null,
     lang: params.lang ?? 'fr',

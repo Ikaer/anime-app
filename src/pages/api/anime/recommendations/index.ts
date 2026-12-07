@@ -60,6 +60,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const titleLang = getTitleLanguage();
     const ranked = computeFeed({
       nicheMode: niche,
+      crowdAge: req.query.crowdAge === '1',
       threshold: Number.isFinite(thr as number) ? thr : null,
       weights,
       diversity,

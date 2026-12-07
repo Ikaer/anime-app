@@ -8,6 +8,7 @@
  *
  *   node scripts/backtest-reco.js --cutoff 2026-01-01
  *   node scripts/backtest-reco.js --cutoff 2026-01-01 --weights popularity=-0.4
+ *   node scripts/backtest-reco.js --cutoff 2026-01-01 --crowd-age   (« Compenser l'ancienneté »)
  *
  * ## How it works
  *
@@ -58,6 +59,7 @@ function parseArgs(argv) {
     if (arg === '--cutoff') out.cutoff = argv[++i];
     else if (arg === '--min-score') out.minScore = Number(argv[++i]);
     else if (arg === '--keep') out.keep = true;
+    else if (arg === '--crowd-age') out.crowdAge = true;
     else if (arg === '--weights') {
       for (const pair of argv[++i].split(',')) {
         const [key, value] = pair.split('=');
@@ -188,7 +190,7 @@ function main() {
 
   const titleOf = new Map(getAnimeForDisplay().map(a => [a.id, getPrimaryTitle(a)]));
   const started = Date.now();
-  const items = computeFeed({ nicheMode: false, weights: args.weights });
+  const items = computeFeed({ nicheMode: false, weights: args.weights, crowdAge: !!args.crowdAge });
   const elapsed = ((Date.now() - started) / 1000).toFixed(1);
 
   const ranks = [];

@@ -60,6 +60,21 @@ export const TUNING = {
   MAX_RECS_PER_ANIME: 10,
   /** Delay between MAL detail calls during a refresh (ms). */
   FETCH_DELAY_MS: 350,
+  /**
+   * « Compenser l'ancienneté » — how many years a title takes to collect its
+   * crowd edges, per source (see `crowdExposure`). Measured over the live reco
+   * cache (2026-12-07), mean backers per edge by the TARGET's start year:
+   * MAL plateaus near 12 for 2011-2016 and falls to 5.7 / 3.4 / 2.0 for
+   * 2022 / 2024 / 2026; AniList plateaus near 95 and only halves (84 / 50 / 40).
+   * `1 - e^(-(age+½)/τ)` fits MAL at τ ≈ 7 and AniList at τ ≈ 3.
+   */
+  CROWD_AGE_TAU: { mal: 7, anilist: 3 },
+  /**
+   * The lowest exposure a title is credited with, so a title announced last
+   * week — one edge, divided by ~0.07 — cannot outrank the whole pool on a
+   * single backer. Caps the boost at ×4.
+   */
+  CROWD_AGE_FLOOR: 0.25,
 } as const;
 
 /** Metadata fields exposed as taste-profile sources, with their value extractor. */
@@ -175,6 +190,33 @@ export function meanScale(means: number[]): (mean: number | null | undefined) =>
     while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < mean) lo = mid + 1; else hi = mid; }
     return lo / last;
   };
+}
+
+/**
+ * How much of its eventual crowd recommendations a title has had TIME to
+ * collect, in (0,1]: `1 - e^(-(age+½)/τ)`, floored at `CROWD_AGE_FLOOR`.
+ * `age` is in years between the title's start and `asOf` — the cache's
+ * `lastRefresh`, NOT today: the edges were counted on that day, so that is the
+ * day their exposure is measured against.
+ *
+ * ⚠️ An undated title is credited FULL exposure (1), never the floor: dividing
+ * by the floor would quadruple the crowd value of exactly the titles the
+ * catalog knows least about.
+ */
+export function crowdExposure(startDate: string | undefined | null, asOf: number, tau: number): number {
+  const start = startDate ? Date.parse(startDate) : NaN;
+  if (!Number.isFinite(start) || !Number.isFinite(asOf) || tau <= 0) return 1;
+  const age = Math.max(0, (asOf - start) / (365.25 * 24 * 3600 * 1000));
+  return Math.max(TUNING.CROWD_AGE_FLOOR, 1 - Math.exp(-(age + 0.5) / tau));
+}
+
+/**
+ * A title's start as a fractional year, for `recency` (percentile through
+ * `meanScale`). `null` when undated — `meanScale` scores that the floor.
+ */
+export function startYearValue(startDate: string | undefined | null): number | null {
+  const t = startDate ? Date.parse(startDate) : NaN;
+  return Number.isFinite(t) ? 1970 + t / (365.25 * 24 * 3600 * 1000) : null;
 }
 
 /**

@@ -1164,5 +1164,13 @@
   "toWatch.sequels": "Sequels to start",
   "toWatch.sequelsHint": "The direct sequel of what you finished in the last 30 days. Nothing is recorded until you click.",
   "toWatch.sequelAfter": "after {title}",
-  "toWatch.sequelAired": "{n} eps out"
+  "toWatch.sequelAired": "{n} eps out",
+  "reco.crowdAge": "Compensate for age",
+  "reco.crowdAgeHint": "“Fans also like” recommendations pile up over the years: a 2013 title holds ~4× those of an equally liked 2024 one. When checked, each title is judged on what it has had time to collect.",
+  "recoDetail.recency": "Released {date}",
+  "recoDetail.crowdAged": "(boosted ×{factor} for being recent)",
+  "reco.source.recency.label": "Recency",
+  "reco.source.recency.hint": "Release date, as a percentile of the pool — newer is higher",
+  "reco.preset.recent.label": "Recent",
+  "reco.preset.recent.hint": "Leans toward recent releases without cutting the classics; pair with “Compensate for age”"
 }

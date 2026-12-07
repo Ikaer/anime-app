@@ -1164,5 +1164,13 @@
   "toWatch.sequels": "Suites à commencer",
   "toWatch.sequelsHint": "La suite directe de ce que tu as terminé ces 30 derniers jours. Rien n’est enregistré tant que tu ne cliques pas.",
   "toWatch.sequelAfter": "après {title}",
-  "toWatch.sequelAired": "{n} ép. sortis"
+  "toWatch.sequelAired": "{n} ép. sortis",
+  "reco.crowdAge": "Compenser l'ancienneté",
+  "reco.crowdAgeHint": "Les recos « les fans aiment aussi » s'accumulent avec les années : un titre de 2013 en a ~4× plus qu'un titre de 2024 aussi apprécié. Coché, chaque titre est jugé sur ce qu'il a eu le temps de récolter.",
+  "recoDetail.recency": "Sorti en {date}",
+  "recoDetail.crowdAged": "(compensé ×{factor} pour sa jeunesse)",
+  "reco.source.recency.label": "Récence",
+  "reco.source.recency.hint": "Date de sortie, en percentile du pool — plus récent = plus haut",
+  "reco.preset.recent.label": "Récent",
+  "reco.preset.recent.hint": "Penche vers les sorties récentes sans couper les classiques ; à combiner avec « Compenser l'ancienneté »"
 }

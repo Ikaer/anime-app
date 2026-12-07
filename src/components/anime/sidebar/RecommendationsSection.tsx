@@ -10,10 +10,12 @@ interface RecommendationsSectionProps {
   recoLastRefresh: string | null;
   recoError: string;
   nicheMode: boolean;
+  crowdAge: boolean;
   threshold: number | null;
   diversity: number | null;
   onRefreshRecos: () => void;
   onNicheModeChange: (v: boolean) => void;
+  onCrowdAgeChange: (v: boolean) => void;
   onThresholdChange: (v: number | null) => void;
   onDiversityChange: (v: number | null) => void;
   /** « Ignorés » — the review-and-undo list for the cards dismissed from the feed. */
@@ -30,10 +32,12 @@ const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
   recoLastRefresh,
   recoError,
   nicheMode,
+  crowdAge,
   threshold,
   diversity,
   onRefreshRecos,
   onNicheModeChange,
+  onCrowdAgeChange,
   onThresholdChange,
   onDiversityChange,
   onShowIgnored,
@@ -82,6 +86,15 @@ const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
           onChange={(e) => onNicheModeChange(e.target.checked)}
         />
         {t('reco.nicheMode')}
+      </label>
+
+      <label className={styles.checkboxLabel} title={t('reco.crowdAgeHint')}>
+        <input
+          type="checkbox"
+          checked={crowdAge}
+          onChange={(e) => onCrowdAgeChange(e.target.checked)}
+        />
+        {t('reco.crowdAge')}
       </label>
 
       <div className={styles.fieldGroup}>

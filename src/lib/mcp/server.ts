@@ -230,6 +230,9 @@ export function buildServer(): McpServer {
         limit: z.number().int().min(1).max(50).optional().describe('How many to return (default 15, max 50).'),
         nicheMode: z.boolean().optional()
           .describe('Favour lesser-known titles over popular ones. Default false.'),
+        crowdAge: z.boolean().optional()
+          .describe('Divide crowd backers by how long a title has had to collect them, so recent titles are not ' +
+            'outranked merely for being young (crowd edges pile up over years). Default false.'),
         threshold: z.number().min(1).max(10).optional()
           .describe('Minimum owner score for a completed title to seed the feed. Defaults to the stored setting.'),
         diversity: z.number().min(0).optional()

@@ -85,6 +85,7 @@ export default function RecommendationsPage() {
       } else {
         if (state.secondChance) params.set('pool', 'dropped');
         if (state.nicheMode) params.set('nicheMode', 'true');
+        if (state.crowdAge) params.set('crowdAge', '1');
         if (state.threshold !== null) params.set('threshold', String(state.threshold));
         if (state.diversity !== null && state.diversity > 0) params.set('diversity', String(state.diversity));
       }
@@ -258,10 +259,12 @@ export default function RecommendationsPage() {
           recoLastRefresh={recoLastRefresh}
           recoError={recoError}
           nicheMode={state.nicheMode}
+          crowdAge={state.crowdAge}
           threshold={state.threshold}
           diversity={state.diversity}
           onRefreshRecos={handleRefreshRecos}
           onNicheModeChange={(v) => update({ nicheMode: v })}
+          onCrowdAgeChange={(v) => update({ crowdAge: v })}
           onThresholdChange={(v) => update({ threshold: v })}
           onDiversityChange={(v) => update({ diversity: v })}
           onShowIgnored={() => update({ review: true, secondChance: false })}

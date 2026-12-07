@@ -47,6 +47,10 @@ export const DEFAULT_WEIGHTS: SourceWeights = {
   // Ships at 0 like every source whose weight has not been argued from a
   // measurement; turn it up on the sidebar.
   communityScore: 0,
+  // The start date as a percentile of the pool. A stated preference, not a
+  // measured weight (the owner's scores do not depend on the era — 67% of 8+
+  // on 2010-14, 60% on 2023+), so it ships off; the « Récent » preset turns it up.
+  recency: 0,
   rejection: -0.35,
   popularity: -0.15,
 };
@@ -144,6 +148,7 @@ export const SOURCE_META: SourceMeta[] = [
   { source: 'anilistStaff', label: 'Staff AniList', hint: 'Affinité de créateurs : réalisateur, chara-design, musique… — échelle plus large (dilué par ~15 crédits ; nécessite une sync)', min: 0, max: 3, step: 0.1 },
   { source: 'favPeople', label: 'Personnes favorites', hint: 'Un de tes seiyuu ou membres du staff favoris y est crédité', min: 0, max: 2, step: 0.05 },
   { source: 'communityScore', label: 'Note communautaire', hint: 'Le verdict de la foule : la note moyenne MAL, en percentile du pool — pas son adjacence', min: 0, max: 1, step: 0.05 },
+  { source: 'recency', label: 'Récence', hint: 'Date de sortie, en percentile du pool — plus récent = plus haut', min: 0, max: 1, step: 0.05 },
   { source: 'rejection', label: 'Rejet', hint: 'Pénalise ce qui ressemble à tes abandons / notes basses', min: -1, max: 0, step: 0.05 },
   { source: 'popularity', label: 'Popularité', hint: 'Négatif = feed plus niche', min: -1, max: 1, step: 0.05 },
 ];
@@ -228,6 +233,18 @@ export const RECO_WEIGHT_PRESETS: WeightPreset[] = [
       crowd: 0.6, anilistCrowd: 0.5,
       anilistStaff: 2.0, studio: 0.4, anilistTags: 0.5, genre: 0.15,
       popularity: -0.2,
+    },
+  },
+  {
+    key: 'recent',
+    label: 'Récent',
+    hint: 'Penche vers les sorties récentes sans couper les classiques ; combine avec « Compenser l’ancienneté »',
+    // `recency` is a percentile, so 0.5 moves a title from the pool's oldest to
+    // its newest by half a top crowd match — enough to reorder, not to let a
+    // weak new title jump a strong one. `communityScore` keeps the new titles
+    // it lifts the well-regarded ones.
+    weights: {
+      recency: 0.5, communityScore: 0.2,
     },
   },
   {

@@ -770,6 +770,7 @@ export type RecoSource =
   | 'anilistStaff' // taste-profile affinity on AniList staff/creators (IDF-weighted)
   | 'favPeople'    // a favourite person is credited here — a voice, or their starred craft (noisy-OR — see reco/favPeople.ts)
   | 'communityScore' // the crowd's VERDICT (catalog.mean), as a percentile of the pool
+  | 'recency'      // start date as a percentile of the pool — newer is higher
   | 'rejection'    // overlap with the "disliked" profile (dropped / low-scored)
   | 'popularity';  // MAL popularity — negative weight makes the feed nichier
 

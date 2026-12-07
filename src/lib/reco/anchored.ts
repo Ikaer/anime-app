@@ -50,6 +50,7 @@ import {
   buildFieldProfileSet,
   popularityScale,
   meanScale,
+  startYearValue,
   buildDiscriminativeProfiles,
   fieldMatch,
   flooredFieldMatch,
@@ -239,6 +240,7 @@ export function computeAnchored(
   let maxUsers: number = TUNING.POPULARITY_FLOOR;
   let minUsers: number = Infinity;
   const poolMeans: number[] = [];
+  const poolYears: number[] = [];
   const candIds = new Set([...crowd.keys(), ...anilistCrowd.keys()]);
   const pool = catalog ? new Set([...candIds, ...byId.keys()]) : candIds;
   for (const candId of pool) {
@@ -284,6 +286,8 @@ export function computeAnchored(
     minUsers = Math.min(minUsers, users);
     // Only rated candidates enter the scale — see `meanScale`.
     if (anime.catalog.mean != null) poolMeans.push(anime.catalog.mean);
+    const year = startYearValue(anime.catalog.startDate);
+    if (year != null) poolYears.push(year);
   }
   if (eligible.length === 0) return [];
 
@@ -292,6 +296,8 @@ export function computeAnchored(
   // Min-max, NOT a bare ratio — see `popularityScale`.
   const popValue = popularityScale(minUsers, maxUsers);
   const meanValue = meanScale(poolMeans);
+  // Same percentile, over start dates — see `recency` in weights.ts.
+  const recencyValue = meanScale(poolYears);
 
   // Names/roles as the ANCHORS credit them — the explain says what the candidate
   // shares with the titles you picked. ⚠️ The studio map is keyed by
@@ -348,6 +354,7 @@ export function computeAnchored(
         + TUNING.REJECTION_MIX.studio * negStudioM.score
         + TUNING.REJECTION_MIX.staffT1 * negStaffM.score,
       communityScore: meanValue(anime.catalog.mean),
+      recency: recencyValue(startYearValue(anime.catalog.startDate)),
       popularity: popValue(users),
     };
 
@@ -381,6 +388,7 @@ export function computeAnchored(
             .join(', ') })
         : undefined,
       favPeople: describeFavPeople(favPeople.byAnime.get(candId)),
+      recency: anime.catalog.startDate ? t('recoDetail.recency', { date: anime.catalog.startDate.slice(0, 7) }) : undefined,
       communityScore: anime.catalog.mean != null
         ? t('recoDetail.communityScore', { mean: anime.catalog.mean.toFixed(2) })
         : undefined,
