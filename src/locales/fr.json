@@ -1185,5 +1185,7 @@
   "playlists.entries": "{count} titres",
   "playlists.entriesOne": "{count} titre",
   "playlists.episodes": "{count} ép.",
-  "playlists.credited": "✓ Grâce aux playlists"
+  "playlists.credited": "✓ Grâce aux playlists",
+  "playlists.back": "← Toutes les playlists",
+  "playlists.seenOf": "{seen}/{total} déjà vus"
 }

@@ -1826,7 +1826,9 @@ genres.
 
 ### "/playlists" — watch lists curated by Claude, never by the owner
 
-[/playlists](src/pages/playlists.tsx) (SSR, no API route) renders `curated/playlists.json`, written ONLY by
+[/playlists](src/pages/playlists/index.tsx) (a card grid) and [/playlists/[id]](src/pages/playlists/[id].tsx) (one list in
+watch order, with each entry's reason; 404 once Claude deletes it) — both SSR, no API route, both projecting through
+the server-only [curated/playlistView.ts](src/lib/curated/playlistView.ts) — render `curated/playlists.json`, written ONLY by
 scheduled Claude sessions through four MCP tools — `list_playlists`, `create_playlist`, `edit_playlist`,
 `delete_playlist` — the morning-digest idea applied to anime: short coherent lists around a mood, a theme, a
 box, a creator. Store [curated/playlists.ts](src/lib/curated/playlists.ts), pure gate
@@ -1840,6 +1842,9 @@ entries in watch order, each with an optional `reason`.
 - **Delete is open here and nowhere else**, because the objection behind `deleteBox` — labeling that exists in
   one place — does not apply: these are a model's proposals. `edit_playlist`'s `entries` REPLACES the list
   (≤10 lines whose order is the watch order) and returns `before`.
+- **A grid, not every list stacked in full**: the lists accumulate, and at ten playlists of up to ten titles the
+  stacked page was a hundred rows to scroll past. `/boxes`' list → présentation shape. A card shows the banner, or a
+  mosaic of the first posters when the playlist has no `image`, plus « N/M déjà vus » (any status but « à voir »).
 - **It feeds nothing.** No ranker reads a playlist; folding Claude's picks back into the engine is
   `recoCredit`'s circularity.
 - **« Grâce aux playlists »** ([user/playlistCredit.ts](src/lib/user/playlistCredit.ts), route
