@@ -99,6 +99,8 @@ Two files sit at the root, for reasons: `settings.json` (tier-1 config, read bef
 - `user/reco_profiles.json` — reco profiles: a bare `RecoProfile[]`, hand-tuned weightings a box points at through `Box.profileId` (docs/recoProfiles/; PLAN.md records what each phase decided and measured; edited on `/profiles`, see below). Store `reco/profiles.ts`, shape and resolver the client-safe `reco/profileWeights.ts`. ⚠️ Durable user data like `boxes.json`. A deleted profile leaves the box's `profileId` in place, inert; `mintProfileId` reserves every id a box still names, so a re-created profile of the same name can never silently re-bind it
 - `user/person_favorites.json` — favourite people, `{ id, name, kinds, addedAt }[]` keyed by **AniList staff id**, `kinds` = `seiyuu` and/or staff craft families (see "Favourite people" below). ⚠️ Durable user data like `boxes.json`
 - `user/character_favorites.json` — favourite characters, keyed by **AniList character id**, each carrying the character's identity and the title it was starred from (see "Favourite characters" below). ⚠️ Durable user data like `boxes.json`. A REGISTRY, not a signal: nothing ranks on it
+- `curated/playlists.json` — Claude-curated watch lists, a bare `Playlist[]` (see "/playlists" below). `curated/` is its own role: a MODEL's proposals, not the owner's statements, so losing it loses suggestions and the MCP may delete them
+- `user/playlist_credit.json` — « Grâce aux playlists », `{ canonicalId: { at, playlists } }`: the owner crediting a curated playlist for a title, the curator's only feedback. ⚠️ Durable user data like `reco_credit.json`
 - `history/affinity_marks.json` — what the « Recommandé » mark said per title before air and at J+21 (`MarkHistory`, keyed by canonical id), written by the cron. ⚠️ Derived but **durable**: nothing can re-supply a past observation — see "Mark history" below
 - `cache/recommendations.json` — cached recommendations feed data (the one **rebuildable** file: `cache/` says so) (crowd/AniList seeds + hydrated candidates); the code constant is `RECOMMENDATIONS_FILE`. **Canonical-id-keyed like every other file here** since E10 (docs/DECISIONS.md), and carrying a `v` (`RECO_CACHE_VERSION`): an older MAL-keyed file parses fine but would miss every lookup and render an empty feed silently, so a version mismatch **discards** it rather than migrating — it is `cache/`, the next refresh rebuilds it.
 - `logs/connection_log.json` — the sync-progress feed. Named like diagnostics, but it is **app data**: the Connections panel and the first-run onboarding bar *poll* it (there is no SSE for meta-sync, the cast sweep or the catalog crawl — this log IS the transport). So it lives in the store under `DATA_PATH`, **not** under `LOGS_PATH`, which is reserved for real debug output — today the perf log (see "Perf log" below).
@@ -1822,15 +1824,43 @@ genres.
 - **`local` has a card**: active/inactive, entry count, precedence rank, why `auto` switched it off, and a link to `/settings`. On a keyless install it is the only active personal provider, and it previously appeared nowhere in the UI.
 - **Actions are NOT abstracted.** Each provider's sync stays its own block in [CatalogRoleActions](src/components/anime/connections/CatalogRoleActions.tsx) / [PersonalRoleActions](src/components/anime/connections/PersonalRoleActions.tsx), passed to the card as children — MAL's seasonal crawl, SIMKL's delta and AniList's GraphQL batch are different operations (docs/DECISIONS.md). Only the card around them is uniform. Note MAL's list sync is a *personal*-role action while big-sync/historical-crawl are *catalog* ones; the sync-error state is split the same way.
 
+### "/playlists" — watch lists curated by Claude, never by the owner
+
+[/playlists](src/pages/playlists.tsx) (SSR, no API route) renders `curated/playlists.json`, written ONLY by
+scheduled Claude sessions through four MCP tools — `list_playlists`, `create_playlist`, `edit_playlist`,
+`delete_playlist` — the morning-digest idea applied to anime: short coherent lists around a mood, a theme, a
+box, a creator. Store [curated/playlists.ts](src/lib/curated/playlists.ts), pure gate
+[domain/playlists.ts](src/lib/domain/playlists.ts). A playlist is a title, optional description / emoji /
+`image` (an http(s) URL or a canonical id whose AniList banner, else poster, is resolved at render), and 1-10
+entries in watch order, each with an optional `reason`.
+
+- ⚠️ **A bad entry list is REJECTED whole, never repaired** (`checkEntries`): >10, a duplicate or an unknown
+  id fails the call with every problem listed. The writer reads its result back, and a silent truncation would
+  leave it believing the playlist holds what it sent. Pinned in [tests/domain/playlists.test.ts](tests/domain/playlists.test.ts).
+- **Delete is open here and nowhere else**, because the objection behind `deleteBox` — labeling that exists in
+  one place — does not apply: these are a model's proposals. `edit_playlist`'s `entries` REPLACES the list
+  (≤10 lines whose order is the watch order) and returns `before`.
+- **It feeds nothing.** No ranker reads a playlist; folding Claude's picks back into the engine is
+  `recoCredit`'s circularity.
+- **« Grâce aux playlists »** ([user/playlistCredit.ts](src/lib/user/playlistCredit.ts), route
+  `POST`/`DELETE /api/anime/animes/[id]/playlist-credit`) is « Vu grâce à la reco »'s twin: a chip beside it in
+  `PersonalStateEditor`, offered only while a playlist holds the title or once it is credited. It stores which
+  playlists held the title AT CREDIT TIME, since a playlist may be rewritten or deleted later, and is idempotent
+  on the date. `list_playlists` returns it (`creditedAt` per entry + a `credited` list that outlives deleted
+  playlists) — the curator's only real feedback. ⚠️ The MCP reads it and must never write it
+  (`addPlaylistCredit`/`removePlaylistCredit` blocked by name in eslint): a model crediting its own playlists
+  would grade itself.
+
 ### MCP — the store as a read-only tool surface
 
 `POST /api/anime/mcp` ([mcp.ts](src/pages/api/anime/mcp.ts)) exposes the local record to an MCP
-client (`claude mcp add --transport http anime-tracker http://<host>:12350/api/anime/mcp`). Twenty
+client (`claude mcp add --transport http anime-tracker http://<host>:12350/api/anime/mcp`). Twenty-four
 tools, in [mcp/server.ts](src/lib/mcp/server.ts) (schemas) over [mcp/tools.ts](src/lib/mcp/tools.ts)
 (handlers): `search_anime`, `get_anime`, `list_anime`, `list_genres`, `my_stats`, `recommend`,
 `similar_to`, `tier_list`, plus the box and group tools — `list_boxes`, `get_box`,
-`box_candidates`, `create_box`, `edit_box`, `list_groups`, `create_group`, `edit_group`, and the
-profile tools `list_profiles`, `create_profile`, `edit_profile`, `set_box_profile`.
+`box_candidates`, `create_box`, `edit_box`, `list_groups`, `create_group`, `edit_group`, the
+profile tools `list_profiles`, `create_profile`, `edit_profile`, `set_box_profile`, and the curated
+playlist tools `list_playlists`, `create_playlist`, `edit_playlist`, `delete_playlist` (see "/playlists").
 
 ⚠️ **`get_box` is the one to start from when proposing**, not `box_candidates`: it returns the
 box's UNITS, its « écartés », the composition block and the ranking in ONE call, because a
@@ -2281,7 +2311,7 @@ meets on the site most of these titles come from.
 
 Everything under [src/lib/store/](src/lib/store/) uses Node.js `fs`/`path` (via `jsonStore.ts`) and must never be bundled client-side. Only **pages** (`getServerSideProps`, API routes) import it, and always as values, since they run server-side. Client **components** never need it — they get their types (`AnimeRecord`, `UserAnimeStatus`, etc.) from [@/models/anime](src/models/anime/index.ts), which has no `fs` dependency and is safe to import as values from either side.
 
-**This is enforced, not merely conventional** (docs/DECISIONS.md). A `files`-scoped block in [eslint.config.mjs](eslint.config.mjs) fails `npm run lint` — and `npm run build`, whose `prebuild` step runs the linter — when anything under `src/components/`, `src/hooks/` or `src/models/` imports a server-only path as a **value**: `@/lib/store/**`, `@/lib/config/{settings,connectionLog}`, `@/lib/providers/{registry,status,writers,cronSync}`, `@/lib/providers/{mal,simkl,anilist}/**`, `@/lib/reco/{anchored,boxes,data,feed,groups,ignored,markHistoryStore,mixFetch,profilePreview,profiles,personFavorites,recoCreditStore,refresh,similar}`, `@/lib/user/**` (each pattern doubled as `**/lib/…` so a relative path can't dodge the `@/` alias). It uses `@typescript-eslint/no-restricted-imports` **specifically for `allowTypeImports: true`** — the ~10 existing `import type` uses (e.g. `SimilarItem` from `reco/similar` in `MoreLikeThis`) are legitimate and erased at compile time; the base ESLint rule cannot tell the two apart. The client-safe set is the complement: `@/lib/domain/**`, `@/lib/url/**`, `@/lib/i18n`, `@/lib/reco/{weights,scoring,byCredits,staffFields,profileWeights,profileDiagnostic,profileBaseline,affinity,markHistory,recoCredit,favPeople,favPeopleCrossings}`, `@/lib/providers/{capabilities,personalState,discrepancy}`, `@/lib/redirectUri`. `src/pages/**` is deliberately unguarded — it is the sanctioned seam. If you add a client-safe module to a guarded folder's reach, keep it out of the pattern list; if you make a listed module client-safe, remove it rather than adding an eslint-disable.
+**This is enforced, not merely conventional** (docs/DECISIONS.md). A `files`-scoped block in [eslint.config.mjs](eslint.config.mjs) fails `npm run lint` — and `npm run build`, whose `prebuild` step runs the linter — when anything under `src/components/`, `src/hooks/` or `src/models/` imports a server-only path as a **value**: `@/lib/store/**`, `@/lib/config/{settings,connectionLog}`, `@/lib/providers/{registry,status,writers,cronSync}`, `@/lib/providers/{mal,simkl,anilist}/**`, `@/lib/reco/{anchored,boxes,data,feed,groups,ignored,markHistoryStore,mixFetch,profilePreview,profiles,personFavorites,recoCreditStore,refresh,similar}`, `@/lib/user/**`, `@/lib/curated/**` (each pattern doubled as `**/lib/…` so a relative path can't dodge the `@/` alias). It uses `@typescript-eslint/no-restricted-imports` **specifically for `allowTypeImports: true`** — the ~10 existing `import type` uses (e.g. `SimilarItem` from `reco/similar` in `MoreLikeThis`) are legitimate and erased at compile time; the base ESLint rule cannot tell the two apart. The client-safe set is the complement: `@/lib/domain/**`, `@/lib/url/**`, `@/lib/i18n`, `@/lib/reco/{weights,scoring,byCredits,staffFields,profileWeights,profileDiagnostic,profileBaseline,affinity,markHistory,recoCredit,favPeople,favPeopleCrossings}`, `@/lib/providers/{capabilities,personalState,discrepancy}`, `@/lib/redirectUri`. `src/pages/**` is deliberately unguarded — it is the sanctioned seam. If you add a client-safe module to a guarded folder's reach, keep it out of the pattern list; if you make a listed module client-safe, remove it rather than adding an eslint-disable.
 
 **Next 16 removed `next lint`, and `next build` no longer lints at all**, so the guard's enforcement is deliberately re-wired through `prebuild` (`css:types && lint && test`) — that script is the only reason a build still fails on a bad import, and now the only reason it fails on a broken invariant. Don't "simplify" `prebuild` back to `css:types` alone. **CI is `npm run build` and nothing else** ([.github/workflows/ci.yml](.github/workflows/ci.yml), push to main; no `pull_request` — this repo commits straight to main), so a check that belongs in CI belongs in `prebuild`, where local and CI cannot disagree. ⚠️ The sibling `copilot-setup-steps.yml` keeps its filename and job id because **both are reserved** — GitHub's Copilot coding agent runs that exact job to prepare its environment, so renaming it unhooks the agent silently. That is why the build moved into `ci.yml` instead of that file being renamed. The config is flat (`eslint.config.mjs`, ESLint 9); the parser/plugin come from the `typescript-eslint` meta package rather than the two `@typescript-eslint/*` packages, which is also what `eslint-config-next` itself depends on. Two rules from `eslint-plugin-react-hooks` v7 (the React Compiler set: `set-state-in-effect`, `refs`) are downgraded to **warnings** there — they flag ~26 long-standing fetch-in-effect patterns that are perf advisories, not bugs, and silencing them as errors is what keeps the real errors visible. There is a **second `files` block** in the same config, unrelated to client safety: it keeps `src/lib/mcp/**` and `api/anime/mcp.ts` from importing any write path, so the MCP surface stays read-only by build failure rather than by discipline.
 

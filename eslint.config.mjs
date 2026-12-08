@@ -33,6 +33,7 @@ const SERVER_ONLY = [
   '@/lib/reco/personFavorites',
   '@/lib/reco/similar',
   '@/lib/user/**',
+  '@/lib/curated/**',
 ].flatMap((p) => [p, p.replace(/^@\//, '**/')]);
 
 const SERVER_ONLY_MESSAGE =
@@ -279,6 +280,15 @@ export default defineConfig([
               importNames: ['addCharacterFavorite', 'removeCharacterFavorite'],
               allowTypeImports: true,
               message: CHARACTER_FAVORITE_WRITE_MESSAGE,
+            },
+            {
+              // « Grâce aux playlists »: the curator's feedback. Readable (that
+              // is its point), never writable — a model crediting its own
+              // playlists would grade itself. recoCredit's objection.
+              name: '@/lib/user/playlistCredit',
+              importNames: ['addPlaylistCredit', 'removePlaylistCredit'],
+              allowTypeImports: true,
+              message: 'Only the owner credits a playlist; the MCP reads the credits as feedback and never writes them.',
             },
             {
               // Sub-tiers: the reader stays open, the writer is the owner's.

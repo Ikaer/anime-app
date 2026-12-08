@@ -459,6 +459,8 @@
   "personalEdit.fromReco": "Origine",
   "personalEdit.fromRecoChip": "Grâce à la reco",
   "personalEdit.fromRecoHint": "C'est « Pour toi » qui me l'a fait découvrir. Sert à mesurer ce que la reco apporte vraiment — ne change aucun classement.",
+  "personalEdit.fromPlaylistChip": "Grâce aux playlists",
+  "personalEdit.fromPlaylistHint": "C'est une playlist préparée par Claude qui me l'a fait regarder. Sert de retour au curateur — ne change aucun classement.",
   "ratingIntent.rewatch": "À revoir",
   "ratingIntent.no_opinion": "Sans avis",
   "ratingIntentHint.rewatch": "Vu il y a longtemps — à revoir avant de mettre une note.",
@@ -1172,5 +1174,16 @@
   "reco.source.recency.label": "Récence",
   "reco.source.recency.hint": "Date de sortie, en percentile du pool — plus récent = plus haut",
   "reco.preset.recent.label": "Récent",
-  "reco.preset.recent.hint": "Penche vers les sorties récentes sans couper les classiques ; à combiner avec « Compenser l'ancienneté »"
+  "reco.preset.recent.hint": "Penche vers les sorties récentes sans couper les classiques ; à combiner avec « Compenser l'ancienneté »",
+  "nav.playlists": "🎬 Playlists",
+  "playlists.title": "Playlists",
+  "playlists.heading": "Playlists",
+  "playlists.count": "{count} playlists",
+  "playlists.countOne": "{count} playlist",
+  "playlists.intro": "Préparées par Claude autour de tes boîtes, de tes goûts et de ce que tu n'as pas encore vu. Si l'une d'elles te fait regarder un titre, dis-le avec « Grâce aux playlists » sur sa fiche.",
+  "playlists.empty": "Aucune playlist pour l'instant — elles apparaissent ici quand une session Claude en prépare.",
+  "playlists.entries": "{count} titres",
+  "playlists.entriesOne": "{count} titre",
+  "playlists.episodes": "{count} ép.",
+  "playlists.credited": "✓ Grâce aux playlists"
 }

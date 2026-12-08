@@ -58,6 +58,13 @@ interface Props {
    * used in practice — two episodes in, the title has left the feed.
    */
   recoCredited?: boolean;
+  /**
+   * « Grâce aux playlists » — `recoCredited`'s twin for the Claude-curated
+   * playlists (`user/playlistCredit.ts`). The chip is offered only while a
+   * playlist holds the title, or once it is credited (so it can be undone after
+   * the playlist went away) — elsewhere it would ask a question with no subject.
+   */
+  playlistCredit?: { credited: boolean; offered: boolean };
   /** Labels above their controls — the hero column is too narrow for a label column. */
   compact?: boolean;
   /** Re-run the page's `getServerSideProps` so the effective values re-read. */
@@ -67,7 +74,7 @@ interface Props {
 type Patch = { status?: UserAnimeStatus | null; score?: number; progress?: number };
 
 export default function PersonalStateEditor({
-  animeId, status, score, canClearStatus, ratingIntent, recoCredited, compact, onWritten,
+  animeId, status, score, canClearStatus, ratingIntent, recoCredited, playlistCredit, compact, onWritten,
 }: Props) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -134,11 +141,11 @@ export default function PersonalStateEditor({
    * without the re-render the chip would stay on its old state until a manual
    * reload and the click would look like it did nothing.
    */
-  async function sendRecoCredit(next: boolean) {
+  async function sendRecoCredit(next: boolean, route: 'reco-credit' | 'playlist-credit' = 'reco-credit') {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/anime/animes/${animeId}/reco-credit`, {
+      const res = await fetch(`/api/anime/animes/${animeId}/${route}`, {
         method: next ? 'POST' : 'DELETE',
       });
       if (!res.ok) {
@@ -243,6 +250,17 @@ export default function PersonalStateEditor({
           >
             {t('personalEdit.fromRecoChip')}
           </button>
+          {playlistCredit && (playlistCredit.offered || playlistCredit.credited) && (
+            <button
+              type="button"
+              disabled={busy}
+              className={`${styles.chip} ${playlistCredit.credited ? styles.active : ''}`}
+              title={t('personalEdit.fromPlaylistHint')}
+              onClick={() => sendRecoCredit(!playlistCredit.credited, 'playlist-credit')}
+            >
+              {t('personalEdit.fromPlaylistChip')}
+            </button>
+          )}
         </div>
       </div>
 

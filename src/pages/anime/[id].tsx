@@ -13,6 +13,8 @@ import type { DetailContext } from '@/lib/domain/detailContext';
 import type { TitleLanguage } from '@/lib/url/viewDefaults';
 import { canClearStatus } from '@/lib/providers/registry';
 import { getRecoCreditSet } from '@/lib/reco/recoCreditStore';
+import { getPlaylistCredits } from '@/lib/user/playlistCredit';
+import { getPlaylists } from '@/lib/curated/playlists';
 import { RefreshButton } from '@/components/shared';
 import { MoreLikeThis, PersonalStateEditor, CastSection, ProvenanceChip } from '@/components/anime';
 import AnimeBoxChips from '@/components/anime/boxes/AnimeBoxChips';
@@ -53,6 +55,8 @@ interface Props {
   /** « Vu grâce à la reco » — read here rather than off the record, because the
    *  flag is deliberately off the seven-slice join (see `reco/recoCredit.ts`). */
   recoCredited: boolean;
+  /** « Grâce aux playlists » — see `PersonalStateEditor`'s prop of the same name. */
+  playlistCredit: { credited: boolean; offered: boolean };
 }
 
 // ---------------------------------------------------------------------------
@@ -116,7 +120,7 @@ function discLine(
     .join(' · ');
 }
 
-export default function AnimeDetailPage({ anime, cast, origins, canClearStatus, recoCredited, titleLang }: Props) {
+export default function AnimeDetailPage({ anime, cast, origins, canClearStatus, recoCredited, playlistCredit, titleLang }: Props) {
   const t = useT();
   const router = useRouter();
   // The catalog-wide sections, fetched once the page has painted — see
@@ -339,6 +343,7 @@ export default function AnimeDetailPage({ anime, cast, origins, canClearStatus, 
                   score={effScore}
                   canClearStatus={canClearStatus}
                   recoCredited={recoCredited}
+                  playlistCredit={playlistCredit}
                   ratingIntent={anime.ratingIntent}
                   compact
                   onWritten={() => router.replace(router.asPath, undefined, { scroll: false })}
@@ -950,6 +955,10 @@ export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
       // A separate read, not `anime.recoCredited`: keeping the flag off the
       // record is what stops a write here from invalidating the row cache.
       recoCredited: getRecoCreditSet().has(anime.id),
+      playlistCredit: {
+        credited: anime.id in getPlaylistCredits(),
+        offered: getPlaylists().some(p => p.entries.some(e => e.animeId === anime.id)),
+      },
     },
   };
 };

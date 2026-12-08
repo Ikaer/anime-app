@@ -944,6 +944,43 @@ export interface UserGroup {
 }
 
 /**
+ * One line of a Claude-curated playlist (`curated/playlists.json`).
+ *
+ * `reason` is why THIS title is in THIS playlist — the curator's sentence, shown
+ * under the poster. Optional because a playlist whose description already says
+ * it all should not be forced to restate it ten times.
+ */
+export interface PlaylistEntry {
+  /** Canonical id. */
+  animeId: string;
+  reason?: string;
+}
+
+/**
+ * A playlist curated by Claude (scheduled sessions, through the MCP), never by
+ * the owner — see "/playlists" in CLAUDE.md. 1 to `MAX_PLAYLIST_ENTRIES`
+ * entries, in watch order.
+ */
+export interface Playlist {
+  /** Slug minted from the title, deduped. */
+  id: string;
+  title: string;
+  description?: string;
+  /** An emoji, shown beside the title. */
+  emoji?: string;
+  /**
+   * Header image: an http(s) URL, or a canonical id whose AniList banner (else
+   * poster) is used. Resolved at render, so a canonical id follows a refill.
+   */
+  image?: string;
+  entries: PlaylistEntry[];
+  /** ISO 8601. */
+  createdAt: string;
+  /** ISO 8601. */
+  updatedAt: string;
+}
+
+/**
  * Emoji a box gets when none was picked.
  *
  * ⚠️ Lives HERE, not in `lib/reco/boxes.ts`, because `/boxes` is a client-rendered

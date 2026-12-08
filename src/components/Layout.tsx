@@ -54,6 +54,7 @@ const OTHER_NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.group.explore',
     items: [
+      { href: '/playlists', key: 'nav.playlists' },
       { href: '/mix', key: 'nav.mix' },
       { href: '/boxes', key: 'nav.boxes' },
       { href: '/favorite-people', key: 'nav.favorites' },

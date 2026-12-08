@@ -69,6 +69,11 @@ import { getFranchiseIndex } from '@/lib/domain/franchise';
 import { DEFAULT_BOX_EMOJI, type UserGroup } from '@/models/anime';
 import type { AnimeRecord, RecoContribution, RecoMeta, SortColumn } from '@/models/anime';
 import type { TitleLanguage } from '@/lib/url/viewDefaults';
+import { getPlaylists, getPlaylist, createPlaylist, updatePlaylist, deletePlaylist } from '@/lib/curated/playlists';
+import { checkEntries, imageKind } from '@/lib/domain/playlists';
+// Reader only — the writers are blocked by name in eslint.config.mjs.
+import { getPlaylistCredits, type PlaylistCreditMap } from '@/lib/user/playlistCredit';
+import type { Playlist } from '@/models/anime';
 
 /** Default page size for list_anime; the tool schema caps the ceiling. */
 const DEFAULT_LIST_LIMIT = 20;
@@ -1725,4 +1730,138 @@ export async function setBoxProfileTool(
     profile: profile ? projectProfile(profile) : null,
     preview: await previewForBox(boxId, profile?.weights ?? {}, titleLang),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Curated playlists — the one surface that is CLAUDE's, not the owner's
+// ---------------------------------------------------------------------------
+
+/**
+ * Why create, edit AND delete are all open here when every other write surface
+ * withholds delete: a playlist is not the owner's labeling. It is a model's
+ * proposal (`curated/playlists.json`, see `@/lib/curated/playlists`), written by
+ * scheduled sessions and only read on /playlists, so the objection behind
+ * `deleteBox` — "labeling that exists in exactly one place" — does not apply.
+ * Nothing ranks on it either.
+ */
+export interface McpPlaylist {
+  id: string;
+  title: string;
+  description?: string;
+  emoji?: string;
+  image?: string;
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * « Grâce aux playlists »: the day the owner said a playlist is why they
+   * watched this entry — the curator's only real feedback.
+   */
+  entries: { id: string; title: string; status?: string; score?: number; mean?: number; reason?: string; creditedAt?: string }[];
+}
+
+function projectPlaylist(p: Playlist, titleLang: TitleLanguage, credits: PlaylistCreditMap = getPlaylistCredits()): McpPlaylist {
+  return {
+    id: p.id,
+    title: p.title,
+    ...(p.description ? { description: p.description } : {}),
+    ...(p.emoji ? { emoji: p.emoji } : {}),
+    ...(p.image ? { image: p.image } : {}),
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+    entries: p.entries.map(e => {
+      const a = getAnimeByCanonicalId(e.animeId);
+      return {
+        id: e.animeId,
+        title: a ? getPrimaryTitle(a, titleLang) : e.animeId,
+        ...(a && getEffectiveStatus(a) ? { status: getEffectiveStatus(a) } : {}),
+        ...(a && getEffectiveScore(a) ? { score: getEffectiveScore(a) } : {}),
+        ...(a?.catalog.mean ? { mean: a.catalog.mean } : {}),
+        ...(e.reason ? { reason: e.reason } : {}),
+        ...(credits[e.animeId] ? { creditedAt: credits[e.animeId].at } : {}),
+      };
+    }),
+  };
+}
+
+const knownAnime = (id: string): boolean => isCanonicalId(id) && getAnimeByCanonicalId(id) !== undefined;
+
+function checkImage(image: string | null | undefined): string | null {
+  if (image === undefined || image === null || image.trim() === '') return null;
+  const kind = imageKind(image.trim());
+  if (kind === null) return `image "${image}" is neither an http(s) URL nor a canonical id.`;
+  if (kind === 'anime' && !knownAnime(image.trim())) return `image "${image}" is not a canonical id in the catalog.`;
+  return null;
+}
+
+/** Every playlist, newest first — what has already been proposed. */
+export function listPlaylists(titleLang: TitleLanguage): {
+  playlists: McpPlaylist[];
+  credited: { id: string; title: string; at: string; playlists: string[]; status?: string; score?: number }[];
+} {
+  const credits = getPlaylistCredits();
+  const all = getPlaylists().slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Every credit, including those whose playlist has since been deleted or
+  // rewritten — the attribution is the owner's and outlives the list.
+  const credited = Object.entries(credits)
+    .sort(([, a], [, b]) => b.at.localeCompare(a.at))
+    .map(([id, c]) => {
+      const a = getAnimeByCanonicalId(id);
+      return {
+        id,
+        title: a ? getPrimaryTitle(a, titleLang) : id,
+        at: c.at,
+        playlists: c.playlists,
+        ...(a && getEffectiveStatus(a) ? { status: getEffectiveStatus(a) } : {}),
+        ...(a && getEffectiveScore(a) ? { score: getEffectiveScore(a) } : {}),
+      };
+    });
+  return { playlists: all.map(p => projectPlaylist(p, titleLang, credits)), credited };
+}
+
+export function createPlaylistTool(
+  input: { title: string; description?: string; emoji?: string; image?: string; entries: { animeId: string; reason?: string }[] },
+  titleLang: TitleLanguage,
+): { ok: false; errors: string[] } | { ok: true; playlist: McpPlaylist } {
+  const checked = checkEntries(input.entries, knownAnime);
+  const imageError = checkImage(input.image);
+  const errors = [...(checked.ok ? [] : checked.errors), ...(imageError ? [imageError] : [])];
+  if (!checked.ok || errors.length > 0) return { ok: false, errors };
+  const created = createPlaylist({ ...input, entries: checked.entries });
+  return { ok: true, playlist: projectPlaylist(created, titleLang) };
+}
+
+export function editPlaylistTool(
+  playlistId: string,
+  patch: {
+    title?: string;
+    description?: string | null;
+    emoji?: string | null;
+    image?: string | null;
+    entries?: { animeId: string; reason?: string }[];
+  },
+  titleLang: TitleLanguage,
+): { ok: false; errors: string[] } | { ok: true; before: McpPlaylist; playlist: McpPlaylist } {
+  const existing = getPlaylist(playlistId);
+  if (!existing) return { ok: false, errors: [`No playlist with id "${playlistId}". Call list_playlists.`] };
+  const errors: string[] = [];
+  let entries;
+  if (patch.entries) {
+    const checked = checkEntries(patch.entries, knownAnime);
+    if (checked.ok) entries = checked.entries; else errors.push(...checked.errors);
+  }
+  const imageError = checkImage(patch.image);
+  if (imageError) errors.push(imageError);
+  if (errors.length > 0) return { ok: false, errors };
+  const before = projectPlaylist(existing, titleLang);
+  const updated = updatePlaylist(playlistId, { ...patch, entries })!;
+  return { ok: true, before, playlist: projectPlaylist(updated, titleLang) };
+}
+
+export function deletePlaylistTool(
+  playlistId: string,
+  titleLang: TitleLanguage,
+): { ok: false; errors: string[] } | { ok: true; deleted: McpPlaylist } {
+  const gone = deletePlaylist(playlistId);
+  if (!gone) return { ok: false, errors: [`No playlist with id "${playlistId}". Call list_playlists.`] };
+  return { ok: true, deleted: projectPlaylist(gone, titleLang) };
 }

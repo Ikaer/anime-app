@@ -459,6 +459,8 @@
   "personalEdit.fromReco": "Origin",
   "personalEdit.fromRecoChip": "From the feed",
   "personalEdit.fromRecoHint": "\"Pour toi\" is how I found this. Used to measure what the feed actually brings — changes no ranking.",
+  "personalEdit.fromPlaylistChip": "From the playlists",
+  "personalEdit.fromPlaylistHint": "A Claude-curated playlist is why I watched this. Feedback for the curator — changes no ranking.",
   "ratingIntent.rewatch": "To rewatch",
   "ratingIntent.no_opinion": "No opinion",
   "ratingIntentHint.rewatch": "Seen long ago — rewatch it before committing to a score.",
@@ -1172,5 +1174,16 @@
   "reco.source.recency.label": "Recency",
   "reco.source.recency.hint": "Release date, as a percentile of the pool — newer is higher",
   "reco.preset.recent.label": "Recent",
-  "reco.preset.recent.hint": "Leans toward recent releases without cutting the classics; pair with “Compensate for age”"
+  "reco.preset.recent.hint": "Leans toward recent releases without cutting the classics; pair with “Compensate for age”",
+  "nav.playlists": "🎬 Playlists",
+  "playlists.title": "Playlists",
+  "playlists.heading": "Playlists",
+  "playlists.count": "{count} playlists",
+  "playlists.countOne": "{count} playlist",
+  "playlists.intro": "Curated by Claude around your boxes, your taste and what you have not seen yet. If one gets you watching a title, say so with « From the playlists » on its page.",
+  "playlists.empty": "No playlist yet — they show up here when a Claude session prepares some.",
+  "playlists.entries": "{count} titles",
+  "playlists.entriesOne": "{count} title",
+  "playlists.episodes": "{count} eps",
+  "playlists.credited": "✓ From the playlists"
 }

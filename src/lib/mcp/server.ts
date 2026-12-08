@@ -24,7 +24,9 @@ import {
   listBoxes, boxCandidates, getBoxDetail, createBoxTool, editBox,
   listGroups, createGroupTool, editGroup, MCP_SORT_KEYS,
   listProfiles, createProfileTool, editProfileTool, setBoxProfileTool,
+  listPlaylists, createPlaylistTool, editPlaylistTool, deletePlaylistTool,
 } from '@/lib/mcp/tools';
+import { MAX_PLAYLIST_ENTRIES, MAX_REASON_LENGTH } from '@/lib/domain/playlists';
 import { STATS_DIMENSIONS, type StatsDimension } from '@/lib/domain/stats';
 import { getTitleLanguage } from '@/lib/config/settings';
 
@@ -84,7 +86,10 @@ export function buildServer(): McpServer {
         'Helping name and fill those is what this server is open for. RECO PROFILES are ' +
         'writable too (list_profiles / create_profile / edit_profile / set_box_profile): ' +
         'weightings that re-rank only the boxes they are attached to; change them only when ' +
-        'the owner asks. Nothing can be deleted through this server.',
+        'the owner asks. PLAYLISTS are Claude\'s own (list_playlists / create_playlist / ' +
+        'edit_playlist / delete_playlist): short curated watch lists shown on the app\'s ' +
+        '/playlists page, which Claude may create, rewrite and delete freely. Apart from ' +
+        'playlists, nothing can be deleted through this server.',
     }
   );
 
@@ -679,6 +684,106 @@ export function buildServer(): McpServer {
     async ({ boxId, profileId }) => {
       const result = await setBoxProfileTool(boxId, profileId, titleLang);
       if (!result.found) return { ...json({ error: result.error }), isError: true };
+      return json(result);
+    }
+  );
+
+  // --- Curated playlists: Claude's own, the owner only reads them ----------
+  const entrySchema = z.object({
+    animeId: z.string().describe('Canonical id from search_anime / recommend / get_box.'),
+    reason: z.string().max(MAX_REASON_LENGTH).optional()
+      .describe('Why THIS title is in THIS playlist, one or two sentences in French, specific to the title.'),
+  });
+  const entriesSchema = z.array(entrySchema).min(1).max(MAX_PLAYLIST_ENTRIES);
+  const PLAYLIST_GUIDE =
+    'A playlist is a short, COHERENT watch list (1-' + MAX_PLAYLIST_ENTRIES + ' titles, in the order ' +
+    'to watch them) built around one idea: a mood, a theme, a box, a studio, a creator, a ' +
+    'season, a format. It is not a dump of the top of `recommend`. Prefer titles the owner has ' +
+    'not seen (status absent or plan_to_watch); a rewatch is fine when the reason says why. ' +
+    'Write the title, description and reasons in French. Every id must resolve: a bad list is ' +
+    'rejected whole, with every problem listed in `errors`, never silently trimmed.';
+
+  server.registerTool(
+    'list_playlists',
+    {
+      title: 'List curated playlists',
+      description:
+        'Every playlist already on /playlists, newest first, each entry with the owner\'s current ' +
+        'status and score. Read this before proposing a new one: do not repeat a theme or reuse ' +
+        'the same titles, and notice entries the owner has since started or finished. ' +
+        '`creditedAt` on an entry, and the `credited` list (which outlives deleted playlists), ' +
+        'are the owner saying « Grâce aux playlists »: a playlist is why they watched that title. ' +
+        'It is your only real feedback — learn which kinds of list get watched, and how they were ' +
+        'scored. Only the owner sets it; an entry merely started is not a credit.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async () => json(listPlaylists(titleLang))
+  );
+
+  server.registerTool(
+    'create_playlist',
+    {
+      title: 'Create a curated playlist',
+      description: PLAYLIST_GUIDE + ' Returns the playlist with its generated id.',
+      inputSchema: {
+        title: z.string().min(1).describe('Short, evocative title, in French.'),
+        description: z.string().optional().describe('What ties the list together and when to watch it, a few sentences.'),
+        emoji: z.string().max(8).optional().describe('One emoji shown beside the title.'),
+        image: z.string().optional().describe(
+          'Header image: an http(s) image URL, or a canonical id whose banner art is used (usually one of the entries).'
+        ),
+        entries: entriesSchema.describe('The titles, in watch order.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (input) => {
+      const result = createPlaylistTool(input, titleLang);
+      if (!result.ok) return { ...json({ errors: result.errors }), isError: true };
+      return json(result);
+    }
+  );
+
+  server.registerTool(
+    'edit_playlist',
+    {
+      title: 'Edit a curated playlist',
+      description:
+        'Change a playlist. Fields left out are kept; `null` (or an empty string) clears description, ' +
+        'emoji or image. `entries`, when given, REPLACES the whole ordered list — send every entry ' +
+        'you want to keep, with its reason. ' + PLAYLIST_GUIDE + ' Returns `before` and the new state.',
+      inputSchema: {
+        playlistId: z.string().describe('Playlist id from list_playlists.'),
+        title: z.string().min(1).optional(),
+        description: z.string().nullable().optional(),
+        emoji: z.string().max(8).nullable().optional(),
+        image: z.string().nullable().optional(),
+        entries: entriesSchema.optional().describe('The full new list, in watch order.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ playlistId, ...patch }) => {
+      const result = editPlaylistTool(playlistId, patch, titleLang);
+      if (!result.ok) return { ...json({ errors: result.errors }), isError: true };
+      return json(result);
+    }
+  );
+
+  server.registerTool(
+    'delete_playlist',
+    {
+      title: 'Delete a curated playlist',
+      description:
+        'Remove a playlist from /playlists — for one that went stale (the owner watched most of it) ' +
+        'or that a better one replaces. Returns what was deleted.',
+      inputSchema: {
+        playlistId: z.string().describe('Playlist id from list_playlists.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ playlistId }) => {
+      const result = deletePlaylistTool(playlistId, titleLang);
+      if (!result.ok) return { ...json({ errors: result.errors }), isError: true };
       return json(result);
     }
   );
