@@ -100,6 +100,10 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  /* The wheel must stop at the list's ends rather than chain to the page:
+     scrolling the page moves the field, and the panel (re-measured on every
+     scroll) with it, so reaching the top row became impossible. */
+  overscroll-behavior: contain;
 }
 
 .option {

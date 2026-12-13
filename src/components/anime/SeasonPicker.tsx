@@ -130,8 +130,15 @@ const SeasonPicker: React.FC<SeasonPickerProps> = ({ value, onChange }) => {
     const r = el.getBoundingClientRect();
     const width = Math.min(Math.max(r.width, PANEL_MIN_WIDTH), window.innerWidth - VIEWPORT_MARGIN * 2);
     const left = Math.max(VIEWPORT_MARGIN, Math.min(r.left, window.innerWidth - width - VIEWPORT_MARGIN));
+    // The sticky app header is opaque and sits above this panel, so the room
+    // above starts under it — measured off `--app-header-h` (Layout publishes
+    // it), or an upward panel opens with its first rows (the newest seasons)
+    // hidden behind the nav and unreachable.
+    const headerH = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--app-header-h'),
+    ) || 0;
     const below = window.innerHeight - r.bottom - PANEL_GAP - VIEWPORT_MARGIN;
-    const above = r.top - PANEL_GAP - VIEWPORT_MARGIN;
+    const above = r.top - Math.max(0, headerH) - PANEL_GAP - VIEWPORT_MARGIN;
     const flip = below < PANEL_MIN_HEIGHT && above > below;
     setPos({
       left,
