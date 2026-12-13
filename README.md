@@ -10,7 +10,7 @@
   <img alt="Dependencies" src="https://img.shields.io/badge/runtime%20deps-3-brightgreen">
 </p>
 
-Built with **Next.js 14 (Pages Router)** and **TypeScript**, deployed via **Docker** on a Synology NAS. It's a single-user, self-hosted app optimized for a living-room TV browser at 4K — dark theme, keyboard/remote friendly — but it runs anywhere.
+Built with **Next.js 14 (Pages Router)** and **TypeScript**, deployed via **Docker** on the NUC (a Portainer Git stack, image built by GitHub Actions). It's a single-user, self-hosted app optimized for a living-room TV browser at 4K — dark theme, keyboard/remote friendly — but it runs anywhere.
 
 The whole thing ships with just **three runtime dependencies** (`next`, `react`, `react-dom`). The i18n layer, URL state management, drag-and-drop rating board, and the recommendation engine are all hand-rolled — no state library, no UI kit, no database.
 

@@ -1,18 +1,20 @@
+# anime-tracker, deployed by Portainer as a Git stack from this repository, on the NUC
+# (http://nuc:12350, MCP at http://nuc:12350/api/anime/mcp), the Syno being the fallback.
+# Stack variables: CRON_SECRET, and on the NUC DATA_DIR=/srv/docker/anime-tracker/data and
+# LOGS_DIR=/srv/docker/anime-tracker/logs (local disk, copied nightly to the Syno); unset, the
+# Syno folders.
 services:
   anime-tracker:
-    image: anime-tracker:${BUILD_VERSION:-latest}
-    # Rebuild on every deploy, so a plain "Pull and redeploy" ships the new
-    # commit without bumping BUILD_VERSION (an existing tag is otherwise reused).
-    pull_policy: build
-    build:
-      context: .
-      args:
-        - BUILD_DATE=2025-07-14-v4
+    # Built by .github/workflows/image.yml on every push to main, never by Portainer (it
+    # cannot build on the NUC). The stack follows the "deploy" branch, where that workflow
+    # replaces this line with the exact image it pushed; Portainer polls it and redeploys.
+    image: ghcr.io/ikaer/anime-app:${IMAGE_TAG:-latest}
+    pull_policy: always
     ports:
       - "12350:3000"
     volumes:
-      - /volume4/root4/AppData/AnimeTracker/data:/app/data
-      - /volume4/root4/AppData/AnimeTracker/logs:/app/logs
+      - ${DATA_DIR:-/volume4/root4/AppData/AnimeTracker/data}:/app/data
+      - ${LOGS_DIR:-/volume4/root4/AppData/AnimeTracker/logs}:/app/logs
     environment:
       - NODE_ENV=production
       - DATA_PATH=/app/data

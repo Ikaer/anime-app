@@ -16,7 +16,7 @@
 // has with « déjà compté » and writes nothing, so a re-read can only recover.
 importScripts('crHistory.js');
 
-var DEFAULT_SERVER = 'http://Syno:12350';
+var DEFAULT_SERVER = 'http://nuc:12350';
 var MIN_PLAYED = 0.85;
 var EPISODE_TYPES = { crunchyroll: 'episode', adn: 'EPS' };
 var CONFIRM_PATH = '/stream-mappings';

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker — liens depuis SIMKL / MAL
 // @namespace    anime-tracker
-// @version      1.1
+// @version      1.2
 // @description  Ajoute un lien vers l'Anime Tracker sur les pages anime de SIMKL et MyAnimeList.
 // @match        https://simkl.com/anime/*
 // @match        https://myanimelist.net/anime/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const APP = 'http://192.168.1.15:12350';
+  const APP = 'http://192.168.1.37:12350';
   const MARK = 'data-anime-tracker-link';
 
   function idFrom(href, re) {

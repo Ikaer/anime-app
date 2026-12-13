@@ -1,0 +1,60 @@
+# Builds the image here rather than in Portainer: Portainer cannot build on a remote Docker (the NUC)
+# because it drops the BuildKit session headers when it relays the build. The stack only pulls
+# ghcr.io/ikaer/anime-app, so "Pull and redeploy" works the same on the NUC and on the Syno, and the
+# Syno no longer spends ten minutes building.
+name: image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Both machines are x86-64 (Syno DS916+, NUC), so one platform is enough.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/ikaer/anime-app:latest
+            ghcr.io/ikaer/anime-app:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Portainer follows the "deploy" branch, polling it: it must not see a commit before its image
+  # exists, or it would pull the previous one and never retry. So this job moves "deploy" only once
+  # the image is pushed: main plus one commit pinning the compose to this exact image.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin the image and move the deploy branch
+        run: |
+          sed -i 's#ghcr.io/ikaer/anime-app:${IMAGE_TAG:-latest}#ghcr.io/ikaer/anime-app:'"$GITHUB_SHA"'#' docker-compose.yml
+          grep -q "ghcr.io/ikaer/anime-app:$GITHUB_SHA" docker-compose.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Deploy $GITHUB_SHA"
+          git push -f origin HEAD:refs/heads/deploy

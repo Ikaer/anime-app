@@ -53,7 +53,7 @@ One person's anime tracker, running on their own NAS, for themselves. No other u
 
 ## Architecture
 
-**Anime Tracker** — a MyAnimeList integration app. Next.js 14 (Pages Router), TypeScript, deployed via Docker on a Synology NAS. Single page at `/` optimized for TV browser at 4K (dark theme only, 300% zoom).
+**Anime Tracker** — a MyAnimeList integration app. Next.js 14 (Pages Router), TypeScript, deployed via Docker on the NUC (Portainer Git stack, `http://nuc:12350`). Single page at `/` optimized for TV browser at 4K (dark theme only, 300% zoom).
 
 ### State management: URL is the single source of truth
 
@@ -2333,7 +2333,9 @@ import { ... } from '@/lib/url/animeParams';
 
 ### Docker deployment
 
-Multi-stage build, `next build --output standalone`, port `12344:3000`. Volume mounts for `/app/data` and `/app/logs`. See [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml).
+Multi-stage build, `next build --output standalone`, port `12350:3000`. Volume mounts for `/app/data` and `/app/logs` (`DATA_DIR` / `LOGS_DIR` stack variables, `/srv/docker/anime-tracker/{data,logs}` on the NUC, copied nightly to the Syno). See [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml).
+
+The image is built by GitHub ([.github/workflows/image.yml](.github/workflows/image.yml), every push to `main`) as the private `ghcr.io/ikaer/anime-app`; the workflow then force-pushes the branch `deploy`, where the compose is pinned to that image. The Portainer stack on the NUC follows `refs/heads/deploy` with polling on its Git source, so a push goes live a few minutes later with no click. Portainer cannot build on the NUC: never put `build:` back.
 
 ### Browser API constraints (production)
 The NAS serves the app over HTTP (not HTTPS). Secure-context-only APIs (`navigator.clipboard`, etc.) are unavailable in production but work on localhost. Always provide a `document.execCommand` fallback for clipboard operations.

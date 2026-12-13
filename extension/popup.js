@@ -51,7 +51,7 @@ async function render() {
     .slice(0, 10)
     .forEach(function (r) { rec.appendChild(el('li', { text: r.label + ' — ' + r.outcome + ' (' + ago(r.at) + ')' })); });
   if (!(s.recent || []).length) rec.appendChild(el('li', { class: 'muted', text: 'rien pour l’instant' }));
-  document.getElementById('server').value = s.server || 'http://Syno:12350';
+  document.getElementById('server').value = s.server || 'http://nuc:12350';
 }
 
 document.getElementById('poll').addEventListener('click', async function () {

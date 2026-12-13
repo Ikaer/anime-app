@@ -3,7 +3,9 @@
 
 $ErrorActionPreference = 'Stop'
 
-$Source      = '\\Syno\root4\AppData\AnimeTracker\data'
+# The app runs on the NUC, its store on local disk there; the NUC's nightly backup copies it to
+# the Syno (00:45), so this pulls last night's store, not the live one.
+$Source      = '\\Syno\root4\AppData\_nuc\data\anime-tracker\data'
 $Destination = 'D:\Workspaces\local\AnimeTracker\data'
 
 Write-Host "Copying data" -ForegroundColor Cyan
