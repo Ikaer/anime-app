@@ -16,6 +16,7 @@
     "test": "node --require ./scripts/lib/ts-loader.js --test \"tests/**/*.test.ts\"",
     "screenshots": "node scripts/capture-screenshots.js",
     "registry:migrate": "node scripts/migrate-registry.js",
+    "deploy:wait": "node scripts/wait-deploy.js",
     "css:types": "npx tcm -p \"src/**/*.module.css\" . --camelCase",
     "css:types:watch": "npx tcm -w -p \"src/**/*.module.css\" . --camelCase",
     "data:copy": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/copy-data.ps1",

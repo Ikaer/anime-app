@@ -2301,6 +2301,7 @@ meets on the site most of these titles come from.
 | `PERF_LOG` | `0` turns the perf log's file/console output off (accounting and `Server-Timing` stay). |
 | `MAL_CLIENT_ID` | MyAnimeList OAuth app client ID |
 | `MAL_REDIRECT_URI` | OAuth redirect URI |
+| `APP_VERSION` | The commit the image was built from (Dockerfile `GIT_SHA` build arg), served by `GET /api/anime/version`. Unset locally |
 | `CRON_SECRET` | Auth token for cron-sync endpoint. ⚠️ A `cronSecret` saved via `/settings` **overrides** this (`resolveSetting` reads stored before env) — see the cron-sync section |
 | `SIMKL_CLIENT_ID` | SIMKL OAuth app client ID (required query param on every SIMKL request) |
 | `SIMKL_CLIENT_SECRET` | SIMKL OAuth token exchange (confidential client) |
@@ -2337,6 +2338,8 @@ import { ... } from '@/lib/url/animeParams';
 Multi-stage build, `next build --output standalone`, port `12350:3000`. Volume mounts for `/app/data` and `/app/logs` (`DATA_DIR` / `LOGS_DIR` stack variables, `/srv/docker/anime-tracker/{data,logs}` on the NUC, copied nightly to the Syno). See [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml).
 
 The image is built by GitHub ([.github/workflows/image.yml](.github/workflows/image.yml), every push to `main`) as the private `ghcr.io/ikaer/anime-app`; the workflow then force-pushes the branch `deploy`, where the compose is pinned to that image. The Portainer stack on the NUC follows `refs/heads/deploy` with polling on its Git source, so a push goes live a few minutes later with no click. Portainer cannot build on the NUC: never put `build:` back.
+
+**`npm run deploy:wait [commit]` says when a push is LIVE** ([scripts/wait-deploy.js](scripts/wait-deploy.js), default `HEAD`): it follows the `image` run through `gh`, prints the `deploy` commit Portainer will show, then polls `GET /api/anime/version` ([version.ts](src/pages/api/anime/version.ts)) until the RUNNING build contains the commit — exit 0 live, 1 build failed or not pushed, 2 timeout (15 min) with the last state and the likely fix. The image carries its own sha (`GIT_SHA` build arg → `APP_VERSION`). ⚠️ Portainer's page shows the `deploy` branch's own `Deploy <sha>` commit, never main's, and keeps showing the new commit over an OLD container when the stack is inactive or a pull failed, so only the version route says what runs. ⚠️ "Contains", not "equals": the workflow cancels a run when a newer push lands, so an older commit may only ever go live inside a newer one. **After every push, run it in the background and tell the owner when it is live** — they rely on that, not on Portainer.
 
 ### Browser API constraints (production)
 The NAS serves the app over HTTP (not HTTPS). Secure-context-only APIs (`navigator.clipboard`, etc.) are unavailable in production but work on localhost. Always provide a `document.execCommand` fallback for clipboard operations.

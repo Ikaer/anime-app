@@ -34,6 +34,8 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          # Baked into the image as APP_VERSION, served by GET /api/anime/version.
+          build-args: GIT_SHA=${{ github.sha }}
           tags: |
             ghcr.io/ikaer/anime-app:latest
             ghcr.io/ikaer/anime-app:${{ github.sha }}

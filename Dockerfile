@@ -62,5 +62,10 @@ EXPOSE 3000
 ENV PORT 3000
 ENV HOSTNAME "0.0.0.0"
 
+# The commit this image was built from, read by GET /api/anime/version — what
+# scripts/wait-deploy.js waits for. Declared last so it invalidates no layer above.
+ARG GIT_SHA
+ENV APP_VERSION=$GIT_SHA
+
 # server.js is created by next build from the standalone output
 CMD ["node", "server.js"]
