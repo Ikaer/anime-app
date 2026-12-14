@@ -46,6 +46,9 @@ import {
   clampGapRow, gapOf, meanRow, providerMeans, type GapProvider, type TierAxis,
 } from '@/lib/domain/tierGap';
 import { projectCard, projectDetail, type McpAnimeCard, type McpAnimeDetail } from '@/lib/mcp/project';
+import { subTierReader, type SubTierOf } from '@/lib/domain/subTiers';
+// Reader only — `setSubTierLayout` is blocked by name in eslint.config.mjs.
+import { getSubTiers } from '@/lib/user/subTiers';
 import {
   getBoxes, getBox, createBox, updateBox, setBoxMembers, rankBoxCandidates,
   editBoxExcluded, editBoxGroups, setBoxProfile, BOX_TAG_MIN_RANK,
@@ -99,6 +102,21 @@ function byIdFor(rows: AnimeRecord[]): Map<string, AnimeRecord> {
   return map;
 }
 
+/**
+ * The owner's sub-tiers (`user/sub_tiers.json`, the decimal rungs inside a score
+ * on `/tier`) as every tool reads them. ⚠️ Pass the WHOLE row array, never a
+ * filtered one: which scores are split is a question about the whole list (see
+ * `subTierReader`). Not memoized — the store is a few hundred keys behind the
+ * parse cache.
+ */
+function subTiersFor(rows: AnimeRecord[]): SubTierOf {
+  const byId = byIdFor(rows);
+  return subTierReader(getSubTiers(), id => {
+    const a = byId.get(id);
+    return a ? getEffectiveScore(a) : undefined;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // search_anime
 // ---------------------------------------------------------------------------
@@ -126,11 +144,12 @@ export function searchAnime(query: string, limit: number, titleLang: TitleLangua
   const rows = getAnimeForDisplay();
   const results = searchCatalog(trimmed, rows, titleLang);
   const byId = byIdFor(rows);
+  const subTierOf = subTiersFor(rows);
 
   const animes: McpAnimeCard[] = [];
   for (const hit of results.animes.slice(0, limit)) {
     const record = byId.get(hit.id);
-    if (record) animes.push(projectCard(record, titleLang));
+    if (record) animes.push(projectCard(record, titleLang, subTierOf));
   }
 
   return {
@@ -167,8 +186,9 @@ export function getAnime(id: string, titleLang: TitleLanguage): GetAnimeResult {
   if (!record) return { found: false, error: `No anime with id "${id}".` };
 
   // The relation index needs the whole catalog; the record itself is cheap.
-  const relations = resolveRelations(record, relationIndexFor(getAnimeForDisplay()));
-  return { found: true, anime: projectDetail(record, titleLang, relations) };
+  const rows = getAnimeForDisplay();
+  const relations = resolveRelations(record, relationIndexFor(rows));
+  return { found: true, anime: projectDetail(record, titleLang, subTiersFor(rows), relations) };
 }
 
 // ---------------------------------------------------------------------------
@@ -232,14 +252,27 @@ export interface ListAnimeResult {
   hasMore: boolean;
 }
 
-/** `my_score` / `my_progress` here; every other key delegates to the shared sorter. */
-function sortRecords(rows: AnimeRecord[], key: McpSortKey, dir: 'asc' | 'desc', titleLang: TitleLanguage): AnimeRecord[] {
+/**
+ * `my_score` / `my_progress` here; every other key delegates to the shared sorter.
+ * `my_score` orders by the sub-tier where the owner split a score, so the top of
+ * their 10s comes first rather than the 10s in catalog order.
+ */
+function sortRecords(
+  rows: AnimeRecord[],
+  key: McpSortKey,
+  dir: 'asc' | 'desc',
+  titleLang: TitleLanguage,
+  subTierOf: SubTierOf,
+): AnimeRecord[] {
   if (key !== 'my_score' && key !== 'my_progress') {
     return sortAnimeRecords(rows, key as SortColumn, dir, titleLang);
   }
   const sign = dir === 'asc' ? 1 : -1;
-  const valueOf = (a: AnimeRecord) =>
-    key === 'my_score' ? getEffectiveScore(a) : a.personal.progress;
+  const valueOf = (a: AnimeRecord) => {
+    if (key === 'my_progress') return a.personal.progress;
+    const score = getEffectiveScore(a);
+    return subTierOf(a.id, score) ?? score;
+  };
   // Copy before sorting: an unfiltered `rows` is still the shared long-lived
   // cache array, and sorting it in place would mutate every other reader's view.
   return [...rows].sort((a, b) => {
@@ -270,7 +303,10 @@ export function listAnime(params: ListAnimeParams, titleLang: TitleLanguage): Li
   const limit = params.limit ?? DEFAULT_LIST_LIMIT;
   const offset = params.offset ?? 0;
 
-  let rows = getAnimeForDisplay();
+  const all = getAnimeForDisplay();
+  // Off the whole list, before any filter — see `subTiersFor`.
+  const subTierOf = subTiersFor(all);
+  let rows = all;
 
   // Hidden titles are excluded by default: the owner hid them deliberately.
   if (!params.includeHidden) rows = rows.filter(a => a.hidden !== true);
@@ -306,11 +342,11 @@ export function listAnime(params: ListAnimeParams, titleLang: TitleLanguage): Li
   }
 
   const total = rows.length;
-  const sorted = sortRecords(rows, params.sortBy ?? 'my_score', params.sortDir ?? 'desc', titleLang);
+  const sorted = sortRecords(rows, params.sortBy ?? 'my_score', params.sortDir ?? 'desc', titleLang, subTierOf);
   const page = sorted.slice(offset, offset + limit);
 
   return {
-    items: page.map(a => projectCard(a, titleLang)),
+    items: page.map(a => projectCard(a, titleLang, subTierOf)),
     total,
     offset,
     limit,
@@ -628,8 +664,9 @@ export function recommend(params: RecommendParams, titleLang: TitleLanguage): Re
     genres: params.genres,
   });
 
+  const subTierOf = subTiersFor(getAnimeForDisplay());
   const items = filtered.slice(0, limit).map(item => ({
-    ...projectCard(item, titleLang),
+    ...projectCard(item, titleLang, subTierOf),
     affinityScore: Math.round(item.recoMeta.affinityScore * 1000) / 1000,
     becauseOf: item.recoMeta.topSeeds.slice(0, 3).map(s => ({ id: s.id, title: s.title })),
     why: projectWhy(item.recoMeta.breakdown),
@@ -775,6 +812,8 @@ export interface McpTierEntry {
   status?: string;
   /** The owner's own score, 1-10. Absent means unrated. */
   myScore?: number;
+  /** The owner's rung inside `myScore` (8.5 above 8.0), only where that score is split. */
+  subTier?: number;
   /** MAL's own community mean — NOT the precedence-merged `mean`. */
   malMean?: number;
   /** AniList's own community mean, already on MAL's 1-10 scale. */
@@ -789,6 +828,11 @@ export interface McpTierRow {
   /** Row value: 10..1 on a score axis, +5..−5 on the gap axis. */
   row: number;
   count: number;
+  /**
+   * Axis `me` only, and only on a score the owner split: the rungs inside the
+   * row, TOP first, each a sub-tier value and how many titles sit on it.
+   */
+  rungs?: Array<{ subTier: number; count: number }>;
 }
 
 export interface TierGapSummary {
@@ -871,7 +915,10 @@ export function tierList(params: TierListParams, titleLang: TitleLanguage): Tier
     ? new Set<string>(params.statuses)
     : new Set<string>(TIER_STATUSES);
 
-  let rows = getAnimeForDisplay().filter(a => {
+  const all = getAnimeForDisplay();
+  // Off the whole list, before any filter — see `subTiersFor`.
+  const subTierOf = subTiersFor(all);
+  let rows = all.filter(a => {
     const s = getEffectiveStatus(a);
     return s != null && statuses.has(s);
   });
@@ -919,12 +966,13 @@ export function tierList(params: TierListParams, titleLang: TitleLanguage): Tier
       mediaType: a.catalog.mediaType,
       status: getEffectiveStatus(a),
       myScore: myScore && myScore > 0 ? myScore : undefined,
+      subTier: subTierOf(a.id, myScore),
       malMean: means.mal ?? undefined,
       anilistMean: means.anilist ?? undefined,
       gap: gap ?? undefined,
       row: row ?? 0,
     };
-    for (const k of ['year', 'mediaType', 'status', 'myScore', 'malMean', 'anilistMean', 'gap'] as const) {
+    for (const k of ['year', 'mediaType', 'status', 'myScore', 'subTier', 'malMean', 'anilistMean', 'gap'] as const) {
       if (entry[k] === undefined) delete entry[k];
     }
     return { entry, placed: row !== null };
@@ -937,7 +985,27 @@ export function tierList(params: TierListParams, titleLang: TitleLanguage): Tier
   const boardRows = axis === 'gap' ? GAP_ROWS : TIER_SCORES;
   const counts = new Map<number, number>(boardRows.map(r => [r, 0]));
   for (const b of placed) counts.set(b.entry.row, (counts.get(b.entry.row) ?? 0) + 1);
-  const distribution = boardRows.map(row => ({ row, count: counts.get(row) ?? 0 }));
+  // Rungs exist only on the owner's own score, the one axis `/tier` sorts by hand.
+  const rungCounts = new Map<number, Map<number, number>>();
+  if (axis === 'me') {
+    for (const b of placed) {
+      const v = b.entry.subTier;
+      if (v === undefined) continue;
+      const row = rungCounts.get(b.entry.row) ?? new Map<number, number>();
+      row.set(v, (row.get(v) ?? 0) + 1);
+      rungCounts.set(b.entry.row, row);
+    }
+  }
+  const distribution: McpTierRow[] = boardRows.map(row => {
+    const rungs = rungCounts.get(row);
+    return {
+      row,
+      count: counts.get(row) ?? 0,
+      ...(rungs
+        ? { rungs: [...rungs].sort((x, y) => y[0] - x[0]).map(([subTier, count]) => ({ subTier, count })) }
+        : {}),
+    };
+  });
 
   // Gap stats span every comparable title in scope, independent of the axis —
   // "how do I compare to MAL" is worth answering even while reading a score axis.
@@ -965,7 +1033,8 @@ export function tierList(params: TierListParams, titleLang: TitleLanguage): Tier
     switch (sortBy) {
       case 'gap': return e.gap ?? null;
       case 'abs_gap': return e.gap == null ? null : Math.abs(e.gap);
-      case 'my_score': return e.myScore ?? null;
+      // The sub-tier orders within a split score; elsewhere it is the score.
+      case 'my_score': return e.subTier ?? e.myScore ?? null;
       case 'mean': return (vs === 'anilist' ? e.anilistMean : e.malMean) ?? null;
       case 'title': return e.title.toLowerCase();
     }

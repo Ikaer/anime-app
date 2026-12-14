@@ -26,6 +26,7 @@ import {
 import { groupByAxis } from '@/lib/domain/genreAxis';
 import { groupStaffByTier } from '@/lib/domain/staffRole';
 import type { ResolvedRelation } from '@/lib/domain/relations';
+import type { SubTierOf } from '@/lib/domain/subTiers';
 import type { TitleLanguage } from '@/lib/url/viewDefaults';
 
 /** The card shape every LIST tool returns — ~10 fields, no prose. */
@@ -44,6 +45,12 @@ export interface McpAnimeCard {
   /** Effective personal state — SIMKL > MAL > AniList > local, never a raw slice. */
   status?: string;
   score?: number;
+  /**
+   * The owner's hand sort INSIDE `score` on the tier board (8.5 sits above 8.0).
+   * Ordinal, never a score. Present only when the owner split that score into
+   * rungs — see `subTierReader`.
+   */
+  subTier?: number;
   progress?: number;
 }
 
@@ -92,7 +99,12 @@ function compact<T extends object>(o: T): T {
   return o;
 }
 
-export function projectCard(a: AnimeRecord, titleLang: TitleLanguage): McpAnimeCard {
+/**
+ * `subTierOf` is required, not defaulted: a card without it would silently show
+ * a split score as a bare one — the gap this parameter exists to close.
+ */
+export function projectCard(a: AnimeRecord, titleLang: TitleLanguage, subTierOf: SubTierOf): McpAnimeCard {
+  const score = getEffectiveScore(a);
   return compact({
     id: a.id,
     title: getPrimaryTitle(a, titleLang),
@@ -104,7 +116,8 @@ export function projectCard(a: AnimeRecord, titleLang: TitleLanguage): McpAnimeC
     genres: (a.catalog.genres || []).map(g => g.name),
     studios: (a.catalog.studios || []).map(s => s.name),
     status: getEffectiveStatus(a),
-    score: getEffectiveScore(a),
+    score,
+    subTier: subTierOf(a.id, score),
     progress: getEffectiveProgress(a),
   });
 }
@@ -115,6 +128,7 @@ const TAG_LIMIT = 15;
 export function projectDetail(
   a: AnimeRecord,
   titleLang: TitleLanguage,
+  subTierOf: SubTierOf,
   relations: ResolvedRelation[] = []
 ): McpAnimeDetail {
   const genres = (a.catalog.genres || []).map(g => g.name);
@@ -140,7 +154,7 @@ export function projectDetail(
     : undefined;
 
   return compact({
-    ...projectCard(a, titleLang),
+    ...projectCard(a, titleLang, subTierOf),
     synopsis: a.catalog.synopsis,
     airingStatus: a.catalog.airingStatus,
     season,

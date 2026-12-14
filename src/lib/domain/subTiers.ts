@@ -51,6 +51,36 @@ export function resolveSubTier(id: string, score: number, store: SubTierStore): 
   return tenths / 10;
 }
 
+/** A title's sub-tier as a reader outside `/tier` should SEE it, or `undefined`. */
+export type SubTierOf = (id: string, score: number | null | undefined) => number | undefined;
+
+/**
+ * The sub-tier to SHOW off the board (the MCP): the resolved decimal on every
+ * title whose score the owner has split into rungs, and `undefined` on a score
+ * they have not — so a split row's bottom rung reads `8`, explicitly, while an
+ * unsplit row reads nothing at all rather than repeating its score.
+ *
+ * ⚠️ Which scores are split is decided over the WHOLE store through `scoreOf`
+ * (every title's CURRENT score), never over the titles being shown: a filtered
+ * view holding only a split row's bottom rung would otherwise read as unsplit —
+ * `deriveLayout`'s whole-list rule, from the reading side. And a stale value
+ * (`resolveSubTier`'s floor rule) splits nothing, neither its old score nor its
+ * new one, or one re-scored title would hang `subTier: 8` on every other 8.
+ */
+export function subTierReader(
+  store: SubTierStore,
+  scoreOf: (id: string) => number | null | undefined,
+): SubTierOf {
+  const split = new Set<number>();
+  for (const id of Object.keys(store)) {
+    const score = scoreOf(id);
+    if (score == null || score <= 0) continue;
+    if (resolveSubTier(id, score, store) !== score) split.add(score);
+  }
+  return (id, score) =>
+    score == null || !split.has(score) ? undefined : resolveSubTier(id, score, store);
+}
+
 /**
  * The layout of one score, TOP rung first: ids grouped by resolved value. Pass
  * every title currently holding `score` — the whole list, not the visible one.

@@ -77,7 +77,12 @@ export function buildServer(): McpServer {
         'statuses and scores. Titles are keyed by a canonical id like "a_1234" — ' +
         'always get one from search_anime before calling another tool. `status` and ' +
         '`score` fields are the OWNER\'s personal state (score is 1-10); `mean` is the ' +
-        'community average. It cannot rate, update, hide or sync anything — the owner\'s ' +
+        'community average. `subTier` (e.g. 8.5, 10.8) is the owner\'s hand sort INSIDE a ' +
+        'score on their tier board: a higher decimal sits higher among titles of the same ' +
+        'score. It is a rank, never a score — 8.9 is still an 8, below every 9. It appears ' +
+        'only on titles whose score the owner has split into rungs; there, a title showing ' +
+        'the bare value (subTier 8) sits on the bottom rung, while a title with no subTier ' +
+        'has a score that is not split at all. It cannot rate, update, hide or sync anything — the owner\'s ' +
         'scores and statuses are read-only here, deliberately: they are the ground truth ' +
         'every ranking in this app is measured against. The ONE writable thing is BOXES ' +
         '(list_boxes / get_box / box_candidates / create_box / edit_box, plus list_groups / '  +
@@ -140,7 +145,8 @@ export function buildServer(): McpServer {
         "The owner's list and the wider catalog, filtered, sorted and paged. This is how " +
         'you answer questions about the list as a whole — favourites, what they dropped, ' +
         'the backlog, the best unseen titles of a year — rather than looking titles up one ' +
-        'by one. Favourites: statuses ["completed"], sortBy "my_score", sortDir "desc". ' +
+        'by one. Favourites: statuses ["completed"], sortBy "my_score", sortDir "desc" — ' +
+        'which orders each split score by `subTier`, so the top of the 10s comes first. ' +
         'Unwatched catalog: statuses ["not_defined"]. Results are paged: check `total` and ' +
         '`hasMore`, and page on with `offset` rather than assuming you saw everything.',
       inputSchema: {
@@ -163,7 +169,7 @@ export function buildServer(): McpServer {
         unratedOnly: z.boolean().optional().describe('Only titles the owner has NOT scored.'),
         includeHidden: z.boolean().optional().describe('Include titles the owner hid. Default false.'),
         sortBy: z.enum(MCP_SORT_KEYS).optional()
-          .describe('Default "my_score". "mean" is the community score; "my_score" is the owner\'s.'),
+          .describe('Default "my_score". "mean" is the community score; "my_score" is the owner\'s, ordered by `subTier` inside a split score.'),
         sortDir: z.enum(['asc', 'desc']).optional().describe('Default "desc".'),
         limit: z.number().int().min(1).max(MAX_LIST_LIMIT).optional()
           .describe(`Page size (default 20, max ${MAX_LIST_LIMIT}).`),
@@ -292,6 +298,9 @@ export function buildServer(): McpServer {
         'below; sortBy "abs_gap" gives the biggest disagreements either way. `gapSummary` says ' +
         'whether they are a generous or harsh rater overall. Scope is watching/completed/on_hold/' +
         'dropped — plan_to_watch is excluded, since an unwatched title has no score. ' +
+        'The owner sorts titles by hand INSIDE a score: each entry carries `subTier` where ' +
+        'that score is split, and on axis "me" a split row of `distribution` lists its ' +
+        '`rungs` top first. For "my tier list" use axis "me", sortBy "my_score". ' +
         'IMPORTANT — the filters do not all reach the same fields. statuses/genres/mediaTypes/' +
         'minYear/maxYear/seasons select the board itself, so `distribution`, `gapSummary`, `total` and ' +
         '`items` all describe that same narrowed set. minGap/maxGap instead narrow ONLY `total` ' +
@@ -319,7 +328,7 @@ export function buildServer(): McpServer {
           .describe('Premiere seasons as "YYYY-season" (winter|spring|summer|fall), e.g. ["2024-fall"]. Any listed season matches. A title belongs to the season it STARTED airing in, so a two-cour show is not in its second cour\'s season. Selects the board, so `distribution`/`gapSummary` describe the season. For "my tier list of a season" use axis "me".'),
         search: z.string().optional().describe('Substring match on the title.'),
         sortBy: z.enum(['gap', 'abs_gap', 'my_score', 'mean', 'title']).optional()
-          .describe('Default "gap" (signed). "abs_gap" ranks by disagreement size regardless of direction.'),
+          .describe('Default "gap" (signed). "abs_gap" ranks by disagreement size regardless of direction. "my_score" orders by `subTier` inside a split score.'),
         sortDir: z.enum(['asc', 'desc']).optional().describe('Default "desc".'),
         limit: z.number().int().min(1).max(MAX_LIST_LIMIT).optional()
           .describe(`Page size for \`items\` (default 25, max ${MAX_LIST_LIMIT}). \`distribution\` ignores this.`),

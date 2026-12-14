@@ -5,12 +5,14 @@
  * off, with no error anywhere. Verified by breaking each: dropping the floor
  * check in `resolveSubTier` fails the staleness test, sorting `deriveLayout`
  * ascending fails the order test, and keeping empty rungs in `valuesFromLayout`
- * fails the placeholder test.
+ * fails the placeholder test. The MCP reader's two tests: marking a score split
+ * off the stored value's floor (not the title's current score) fails the
+ * staleness one, and answering on an unsplit score fails the bottom-rung one.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MAX_RUNGS, applyLayout, deriveLayout, resolveSubTier, rungValue, valuesFromLayout,
+  MAX_RUNGS, applyLayout, deriveLayout, resolveSubTier, rungValue, subTierReader, valuesFromLayout,
 } from '@/lib/domain/subTiers';
 
 test('spacing: equal slices of the score, exact tenths, never reaching s+1', () => {
@@ -67,4 +69,25 @@ test('more than MAX_RUNGS non-empty rungs is refused', () => {
   const layout = Array.from({ length: MAX_RUNGS + 1 }, (_, i) => [`t${i}`]);
   assert.throws(() => valuesFromLayout(8, layout));
   assert.doesNotThrow(() => valuesFromLayout(8, [...layout.slice(0, MAX_RUNGS), []]));
+});
+
+test('MCP reader: a split score shows its bottom rung, an unsplit one shows nothing', () => {
+  const scores: Record<string, number> = { top: 10, plain: 10, eight: 8 };
+  const read = subTierReader({ top: 10.8 }, id => scores[id]);
+  assert.equal(read('top', 10), 10.8);
+  // Unsorted 10 sits on the bottom rung of a split row: said explicitly, so a
+  // reader can tell it from a score the owner never split.
+  assert.equal(read('plain', 10), 10);
+  assert.equal(read('eight', 8), undefined);
+  assert.equal(read('unrated', null), undefined);
+});
+
+test('MCP reader: a stale value splits nothing, neither its old score nor its new one', () => {
+  // `moved` was sorted to 8.5, then re-scored 9 elsewhere. Splitting the 8s off
+  // that value would hang `subTier: 8` on every 8 of an unsorted row.
+  const scores: Record<string, number> = { moved: 9, other8: 8, other9: 9 };
+  const read = subTierReader({ moved: 8.5 }, id => scores[id]);
+  assert.equal(read('other8', 8), undefined);
+  assert.equal(read('other9', 9), undefined);
+  assert.equal(read('moved', 9), undefined);
 });
