@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useT, useI18n, type TranslationKey } from '@/lib/i18n';
 import type { StreamPendingEntry } from '@/lib/domain/streamMapping';
+import type { ScrobbleRejectCode } from '@/lib/domain/watchLog';
 import styles from './StreamMapping.module.css';
 
 export interface Candidate {
@@ -18,7 +19,17 @@ export interface Candidate {
   poster?: string;
   status: string | null;
   numEpisodes: number | null;
+  /** Nothing of it has aired yet (absent on a free-search hit). */
+  unaired?: boolean;
 }
+
+/** The confirmation's refusal, said here rather than in the route's English. */
+const REJECT_KEY = {
+  invalid: 'streamMap.rejectInvalid',
+  pastCount: 'streamMap.rejectPastCount',
+  notAired: 'streamMap.rejectNotAired',
+  notStarted: 'streamMap.rejectNotStarted',
+} satisfies Record<ScrobbleRejectCode, TranslationKey>;
 
 export type PendingRow = StreamPendingEntry & { suggestedOffset: number; candidates: Candidate[] };
 
@@ -50,8 +61,10 @@ export function MappingEditor({ mappingKey, initialCandidates, initialChosenId, 
 }) {
   const t = useT();
   const [candidates, setCandidates] = useState<Candidate[]>(initialCandidates);
+  // Never pre-select an unaired title: it is ranked last, so this only matters
+  // when every candidate is one — and then the owner should search, not click.
   const [chosen, setChosen] = useState<Candidate | null>(
-    initialCandidates.find(c => c.id === initialChosenId) ?? initialCandidates[0] ?? null);
+    initialCandidates.find(c => c.id === initialChosenId) ?? initialCandidates.find(c => !c.unaired) ?? null);
   const [offset, setOffset] = useState(initialOffset);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,7 +93,12 @@ export function MappingEditor({ mappingKey, initialCandidates, initialChosenId, 
         body: JSON.stringify({ key: mappingKey, canonicalId: chosen.id, offset }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      if (!res.ok) {
+        const key = REJECT_KEY[json.code as ScrobbleRejectCode] as TranslationKey | undefined;
+        throw new Error(key
+          ? t(key, { site: json.episode, local: json.local, limit: json.limit ?? '?', title: chosen.title })
+          : json.error ?? `HTTP ${res.status}`);
+      }
       onSaved(chosen.title, (json.replayed ?? []).filter((r: { logged?: boolean }) => r.logged).length);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -100,6 +118,7 @@ export function MappingEditor({ mappingKey, initialCandidates, initialChosenId, 
               <span className={styles.candTitle}>{c.title}</span>
               <span className={styles.muted}>
                 {[c.year, c.mediaType?.toUpperCase(), c.numEpisodes ? t('streamMap.episodes', { n: c.numEpisodes }) : null,
+                  c.unaired ? t('streamMap.unaired') : null,
                   c.status ? t(`status.${c.status}` as TranslationKey) : null].filter(Boolean).join(' · ')}
               </span>
             </span>

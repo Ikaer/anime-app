@@ -76,10 +76,18 @@ export interface ScrobbleState {
    * `next`). The cap for an airing show, whose `numEpisodes` is usually 0.
    */
   nextEpisode?: number;
+  /**
+   * `airedState`'s count: episodes out, `0` when nothing is (unaired, or a schedule
+   * whose first slot is episode 1), `null` when unknown.
+   */
+  aired?: number | null;
 }
 
+/** Why a report was refused — a stable code, so a UI can say it in its own language. */
+export type ScrobbleRejectCode = 'invalid' | 'pastCount' | 'notAired' | 'notStarted';
+
 export type ScrobbleDecision =
-  | { kind: 'reject'; reason: string }
+  | { kind: 'reject'; code: ScrobbleRejectCode; reason: string; limit?: number }
   | { kind: 'logOnly' }
   | { kind: 'write'; patch: { status?: UserAnimeStatus; progress: number } };
 
@@ -98,6 +106,11 @@ export type ScrobbleDecision =
  *   absolute numbering bites. The cap is the next scheduled episode, not the
  *   last aired one: it may stream a few hours early somewhere, or already be out
  *   in another timezone than the schedule's.
+ * - ⚠️ **A title with NOTHING out takes its premiere at most**, whatever count it
+ *   announces: past episode 1 it is the wrong title — a rewatch of a finished
+ *   show confirmed onto its announced sequel would otherwise put that sequel "in
+ *   progress" at the rewatched episode, on every provider. Episode 1 passes: on
+ *   premiere day the catalog may still say unaired until the night's sync.
  * - **Progress never goes down.** Episode 3 after progress 7 is a rewatch of an
  *   old episode, logged but not written — overwriting would undo a week of
  *   tracking on one stray click.
@@ -109,13 +122,21 @@ export type ScrobbleDecision =
  *   `dropped` and `on_hold`: playing it IS resuming it.
  */
 export function scrobbleDecision(state: ScrobbleState, episode: number): ScrobbleDecision {
-  if (!Number.isInteger(episode) || episode < 1) return { kind: 'reject', reason: 'Episode must be a positive integer' };
+  if (!Number.isInteger(episode) || episode < 1) {
+    return { kind: 'reject', code: 'invalid', reason: 'Episode must be a positive integer' };
+  }
   const total = state.numEpisodes && state.numEpisodes > 0 ? state.numEpisodes : undefined;
   if (total && episode > total) {
-    return { kind: 'reject', reason: `Episode ${episode} is past this title's ${total} episodes` };
+    return { kind: 'reject', code: 'pastCount', reason: `Episode ${episode} is past this title's ${total} episodes`, limit: total };
+  }
+  if (state.aired === 0 && episode > 1) {
+    return { kind: 'reject', code: 'notStarted', reason: `Episode ${episode} of a title that has not started — nothing has aired`, limit: 1 };
   }
   if (!total && state.nextEpisode && episode > state.nextEpisode) {
-    return { kind: 'reject', reason: `Episode ${episode} has not aired — the next scheduled is ${state.nextEpisode}` };
+    return {
+      kind: 'reject', code: 'notAired', limit: state.nextEpisode,
+      reason: `Episode ${episode} has not aired — the next scheduled is ${state.nextEpisode}`,
+    };
   }
   if (state.status === 'completed') return { kind: 'logOnly' };
   const progress = state.progress ?? 0;

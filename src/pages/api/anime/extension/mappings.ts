@@ -3,7 +3,7 @@ import { getAnimeByCanonicalId, isCanonicalId } from '@/lib/store';
 import {
   getStreamMappings, getStreamPending, removePending, removeStreamMapping, setStreamMapping, streamCandidates,
 } from '@/lib/user/streamMappings';
-import { scrobble } from '@/lib/user/scrobble';
+import { scrobble, scrobbleRejection } from '@/lib/user/scrobble';
 import { mapEpisode, suggestOffset } from '@/lib/domain/streamMapping';
 import { getPrimaryTitle, posterUrl } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
@@ -21,6 +21,7 @@ import { appendLog } from '@/lib/config/connectionLog';
  *   an edit moves only what comes NEXT; episodes already recorded on the old
  *   title stay there), then REPLAYS the held
  *   episodes of that key through `scrobble()` in viewing order, and drops them.
+ *   A held episode the title would refuse makes it a 422 with `code`, nothing saved.
  * - DELETE `?key=` forgets a mapping (the next episode asks again);
  *   DELETE `?pending=` drops a pending season WITH its held episodes.
  */
@@ -58,6 +59,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const offset = b.offset === undefined ? 0 : Number(b.offset);
     if (!Number.isInteger(offset) || offset < 0) return res.status(400).json({ error: 'Invalid offset' });
     const held = getStreamPending()[b.key];
+    // ⚠️ Refused BEFORE anything is saved when a held episode would bounce off the
+    // title (a finished show's rewatch onto its unaired sequel, an offset past the
+    // run): saving would drop the held viewings AND point every later episode of
+    // the season at a title that refuses them. The owner picks again instead.
+    for (const item of held?.items ?? []) {
+      const local = mapEpisode({ offset }, item.episode);
+      if (local === null) continue;
+      const rejected = scrobbleRejection(b.canonicalId, local);
+      if (rejected) {
+        return res.status(422).json({
+          error: rejected.reason, code: rejected.code, episode: item.episode, local, limit: rejected.limit,
+        });
+      }
+    }
     // An edit of a confirmed mapping has nothing held: keep the site's names it had.
     const prior = getStreamMappings()[b.key];
     const seriesTitle = held?.seriesTitle ?? prior?.seriesTitle;

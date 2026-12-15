@@ -11,6 +11,8 @@ import { getAnimeByCanonicalId, getAnimeForDisplay } from '@/lib/store';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { searchCatalog } from '@/lib/domain/globalSearch';
 import { getEffectiveStatus } from '@/lib/domain/animeUtils';
+import { airedState } from '@/lib/domain/airing';
+import { getAiringStore } from '@/lib/providers/anilist/airing';
 import {
   addPending, rankCandidates,
   type PendingItemInput, type StreamMapping, type StreamMappings, type StreamPending,
@@ -68,9 +70,11 @@ export interface StreamCandidate {
   poster?: string;
   status: string | null;
   numEpisodes: number | null;
+  /** Nothing of it has aired yet — ranked last, and labelled so on the page. */
+  unaired: boolean;
 }
 
-/** Catalog titles a site season may be, the one being WATCHED first. */
+/** Catalog titles a site season may be, the one being WATCHED first, an unaired one last. */
 export function streamCandidates(titles: { seriesTitle?: string; seasonTitle?: string; altTitle?: string }): StreamCandidate[] {
   const titleLang = getTitleLanguage();
   const catalog = getAnimeForDisplay();
@@ -85,10 +89,16 @@ export function streamCandidates(titles: { seriesTitle?: string; seasonTitle?: s
       hits.push(h);
     }
   }
-  return rankCandidates(hits, id => {
+  const airing = getAiringStore();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const infoOf = (id: string) => {
     const r = getAnimeByCanonicalId(id);
-    return r ? getEffectiveStatus(r) : undefined;
-  })
+    if (!r) return undefined;
+    // `scrobbleDecision`'s own notion of "nothing out", so a title ranked last here
+    // is exactly one that would refuse a held episode past its premiere.
+    return { status: getEffectiveStatus(r), unaired: airedState(r.catalog, airing[id]?.episodes, nowSec).aired === 0 };
+  };
+  return rankCandidates(hits, infoOf)
     .slice(0, MAX_CANDIDATES)
     .map(h => {
       const r = getAnimeByCanonicalId(h.id);
@@ -96,6 +106,7 @@ export function streamCandidates(titles: { seriesTitle?: string; seasonTitle?: s
         id: h.id, title: h.title, year: h.year, mediaType: h.mediaType, poster: h.poster,
         status: r ? getEffectiveStatus(r) ?? null : null,
         numEpisodes: r?.catalog.numEpisodes || null,
+        unaired: infoOf(h.id)?.unaired ?? false,
       };
     });
 }

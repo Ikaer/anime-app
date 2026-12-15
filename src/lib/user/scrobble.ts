@@ -24,16 +24,48 @@
 import { getAnimeByCanonicalId } from '@/lib/store';
 import { writePersonal } from '@/lib/providers/writers';
 import { recordWatchEvent } from './watchLog';
-import { scrobbleDecision, type WatchSource } from '@/lib/domain/watchLog';
+import { scrobbleDecision, type ScrobbleDecision, type WatchSource } from '@/lib/domain/watchLog';
 import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
 import { appendLog } from '@/lib/config/connectionLog';
 import { getAiringStore } from '@/lib/providers/anilist/airing';
 import { airedState } from '@/lib/domain/airing';
+import type { AnimeRecord } from '@/models/anime';
 
 export interface ScrobbleResult {
   /** HTTP status a route should answer with. */
   status: 200 | 404 | 422;
   body: Record<string, unknown>;
+}
+
+function decide(record: AnimeRecord, episode: number, now: number): ScrobbleDecision {
+  const { aired, next } = airedState(record.catalog, getAiringStore()[record.id]?.episodes, Math.floor(now / 1000));
+  return scrobbleDecision(
+    {
+      nextEpisode: next?.episode,
+      aired,
+      status: getEffectiveStatus(record),
+      progress: getEffectiveProgress(record),
+      airingStatus: record.catalog.airingStatus,
+      numEpisodes: record.catalog.numEpisodes,
+    },
+    episode
+  );
+}
+
+/**
+ * The refusal `scrobble()` would answer for this episode, or null — without
+ * writing anything. For a caller about to commit to a title (a streaming-site
+ * mapping) that must not save one whose held episodes would all bounce.
+ */
+export function scrobbleRejection(
+  canonicalId: string,
+  episode: number,
+  now = Date.now()
+): Extract<ScrobbleDecision, { kind: 'reject' }> | null {
+  const record = getAnimeByCanonicalId(canonicalId);
+  if (!record) return null;
+  const decision = decide(record, episode, now);
+  return decision.kind === 'reject' ? decision : null;
 }
 
 /** `at` is an ISO instant, already validated by the caller. */
@@ -46,23 +78,13 @@ export async function scrobble(
   if (!record) return { status: 404, body: { error: 'Anime not found' } };
 
   const { episode, at, source } = event;
-  const next = airedState(record.catalog, getAiringStore()[canonicalId]?.episodes, Math.floor(now / 1000)).next;
-  const decision = scrobbleDecision(
-    {
-      nextEpisode: next?.episode,
-      status: getEffectiveStatus(record),
-      progress: getEffectiveProgress(record),
-      airingStatus: record.catalog.airingStatus,
-      numEpisodes: record.catalog.numEpisodes,
-    },
-    episode
-  );
+  const decision = decide(record, episode, now);
   const title = getPrimaryTitle(record);
   const detail = { id: canonicalId, title, episode, source, at };
   if (decision.kind === 'reject') {
     console.warn(`[scrobble] rejected ${title} ep ${episode} (${source}): ${decision.reason}`);
     appendLog('scrobble', 'error', `Scrobble rejected — ${title} ep ${episode}: ${decision.reason}`, detail);
-    return { status: 422, body: { error: decision.reason } };
+    return { status: 422, body: { error: decision.reason, code: decision.code } };
   }
 
   const logged = recordWatchEvent(canonicalId, { episode, at, source });

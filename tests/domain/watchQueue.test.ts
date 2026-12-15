@@ -68,6 +68,18 @@ test('scrobble: an airing show with no count is capped by its schedule', () => {
   assert.equal(scrobbleDecision({ status: 'watching', progress: 8, airingStatus: 'currently_airing', nextEpisode: 10 }, 10).kind, 'write');
 });
 
+test('scrobble: a title with nothing out takes its premiere at most, whatever count it announces', () => {
+  // A finished show's rewatch confirmed onto its announced sequel: no schedule, no count.
+  const golden = { status: 'plan_to_watch', progress: 0, airingStatus: 'not_yet_aired', aired: 0 };
+  assert.equal(scrobbleDecision(golden, 20).kind, 'reject', 'it would put the sequel "in progress" at ep 20');
+  // An announced count does not lift it — 20 is within 24 and still impossible.
+  assert.equal(scrobbleDecision({ ...golden, numEpisodes: 24 }, 20).kind, 'reject');
+  // Premiere day with the catalog still saying unaired until tonight's sync: ep 1 passes.
+  assert.deepEqual(scrobbleDecision(golden, 1), { kind: 'write', patch: { progress: 1, status: 'watching' } });
+  // Unknown is not "nothing out": an airing show with no schedule is not capped by this.
+  assert.equal(scrobbleDecision({ status: 'watching', progress: 3, airingStatus: 'currently_airing', aired: null }, 5).kind, 'write');
+});
+
 test('scrobble: progress never goes down, and completed is never touched', () => {
   assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 7, numEpisodes: 12 }, 3), { kind: 'logOnly' });
   assert.deepEqual(scrobbleDecision({ status: 'completed', progress: 12, numEpisodes: 12 }, 4), { kind: 'logOnly' });
@@ -133,7 +145,7 @@ test('queue: a premiere is decided off the schedule, so a backlog title never re
   assert.deepEqual(q.unknown.map(i => i.id), ['a_airing'], 'an unknown count is listed as unknown, not as caught up');
   assert.deepEqual(q.upcoming.map(i => [i.id, i.episode]), [['a_new', 2]]);
 });
-
+
 test('queue: a logged episode counts as progress, or the next-episode button never advances under SIMKL', () => {
   const now = Date.parse('2026-12-05T12:00:00Z');
   const nowSec = now / 1000;
@@ -146,7 +158,7 @@ test('queue: a logged episode counts as progress, or the next-episode button nev
   assert.equal(q.toWatch[0].progress, 3);
   assert.equal(q.toWatch[0].behind, 1);
 });
-
+
 function withRelations(r: AnimeRecord, anilistId: number, rels: { id: number; relationType: string }[]): AnimeRecord {
   return { ...r, crosswalk: { anilist: anilistId }, sources: { anilist: { relations: rels } } } as unknown as AnimeRecord;
 }

@@ -50,14 +50,32 @@ export function mapEpisode(mapping: Pick<StreamMapping, 'offset'>, episode: numb
 
 const STATUS_RANK: Record<string, number> = { watching: 0, on_hold: 1, plan_to_watch: 2 };
 
+export interface CandidateInfo {
+  status?: string;
+  /** Nothing of it has aired (`airedState(...).aired === 0`). */
+  unaired?: boolean;
+}
+
 /**
  * Order search hits for the confirmation prompt: what the owner is WATCHING
  * first (the overwhelmingly likely answer), then on-hold and planned, then the
  * rest in search order. Stable.
+ *
+ * ⚠️ **A title with nothing aired goes LAST, whatever its status** — and the
+ * first candidate is the one pre-selected. An announced sequel is routinely
+ * `plan_to_watch`, so on status alone it outranked the finished show being
+ * rewatched (Frieren S1 on Crunchyroll → *Golden Land Arc*, 2027) and one click
+ * on « Confirmer » would have filed the rewatch on it.
  */
-export function rankCandidates<T extends { id: string }>(hits: readonly T[], statusOf: (id: string) => string | undefined): T[] {
+export function rankCandidates<T extends { id: string }>(
+  hits: readonly T[],
+  infoOf: (id: string) => CandidateInfo | undefined
+): T[] {
   return hits
-    .map((h, i) => ({ h, i, r: STATUS_RANK[statusOf(h.id) ?? ''] ?? 3 }))
+    .map((h, i) => {
+      const info = infoOf(h.id);
+      return { h, i, r: info?.unaired ? 4 : STATUS_RANK[info?.status ?? ''] ?? 3 };
+    })
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map(x => x.h);
 }

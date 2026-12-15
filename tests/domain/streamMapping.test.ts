@@ -16,8 +16,19 @@ test('an offset renumbers a continued cour, and an episode before the cour is nu
 
 test('candidates: the title being watched comes first, the rest keep search order', () => {
   const status: Record<string, string> = { a_3: 'watching', a_4: 'plan_to_watch' };
-  const ranked = rankCandidates([{ id: 'a_1' }, { id: 'a_2' }, { id: 'a_4' }, { id: 'a_3' }], id => status[id]);
+  const ranked = rankCandidates([{ id: 'a_1' }, { id: 'a_2' }, { id: 'a_4' }, { id: 'a_3' }], id => ({ status: status[id] }));
   assert.deepEqual(ranked.map(h => h.id), ['a_3', 'a_4', 'a_1', 'a_2']);
+});
+
+test('candidates: a title with nothing aired goes last, even when it is planned — the first one is pre-selected', () => {
+  // Frieren S1 rewatched on Crunchyroll: the announced sequel is plan_to_watch, the show itself completed.
+  const info: Record<string, { status?: string; unaired?: boolean }> = {
+    a_golden: { status: 'plan_to_watch', unaired: true },
+    a_s1: { status: 'completed' },
+    a_s2: { status: 'completed' },
+  };
+  const ranked = rankCandidates([{ id: 'a_golden' }, { id: 'a_s1' }, { id: 'a_s2' }], id => info[id]);
+  assert.deepEqual(ranked.map(h => h.id), ['a_s1', 'a_s2', 'a_golden']);
 });
 
 test('keys are per site, series and season', () => {
