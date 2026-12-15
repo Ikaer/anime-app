@@ -8,6 +8,9 @@
  * nothing reported (another site, the TV) is one click here. « Suites à
  * commencer » offers the same click on episode 1 of a sequel — SIMKL flipped
  * those to "watching" on its own; here nothing is written until the click.
+ * « Tu l'as repris ? », first when present, is the other write: a reporter saw
+ * an episode of a DROPPED title, and the owner says whether that was a resume
+ * (`domain/resumePrompts.ts`) — nothing reached a provider until they answer.
  *
  * Client-fetched: the page is small and every click changes it.
  */
@@ -16,6 +19,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useI18n, useT, type TranslationKey } from '@/lib/i18n';
 import type { QueueItem, RecentItem, SequelItem, UpcomingItem } from '@/lib/domain/watchQueue';
+import type { ResumeQuestion } from '@/lib/domain/resumePrompts';
 
 type Face = { title?: string; picture?: string; mediaType?: string };
 interface QueueResponse {
@@ -25,6 +29,7 @@ interface QueueResponse {
   upcoming: (UpcomingItem & Face)[];
   recentlyWatched: (RecentItem & Face)[];
   sequels: (SequelItem & Face & { afterTitle?: string })[];
+  resume: (ResumeQuestion & Face)[];
   airingFetchedAt: number | null;
 }
 
@@ -62,6 +67,26 @@ export default function ToWatchPage() {
       setNotice(res.ok
         ? t('toWatch.marked', { title: item.title ?? item.id, n: episode })
         : (json.error ?? t('personalEdit.writeFailed')));
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const answer = async (item: { id: string; title?: string }, resumed: boolean) => {
+    setBusy(item.id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/anime/animes/${item.id}/resume-prompt`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resumed }),
+      });
+      const json = await res.json().catch(() => ({}));
+      const failed = Object.entries((json.outcomes ?? {}) as Record<string, { ok?: boolean }>)
+        .filter(([, o]) => o && o.ok === false).map(([p]) => p);
+      const title = item.title ?? item.id;
+      setNotice(!res.ok
+        ? (json.error ?? t('personalEdit.writeFailed'))
+        : `${t(resumed ? 'toWatch.resumedYes' : 'toWatch.resumedNo', { title })}${failed.length ? ` ${t('toWatch.resumeFailed', { providers: failed.join(', ') })}` : ''}`);
       await load();
     } finally {
       setBusy(null);
@@ -127,6 +152,45 @@ export default function ToWatchPage() {
       {data && (
         <div className="wq-cols">
           <div className="wq-main">
+            {data.resume.length > 0 && (
+              <section className="wq-resume">
+                <h2>{t('toWatch.resume')} <span className="wq-count">{data.resume.length}</span></h2>
+                <p className="wq-muted">{t('toWatch.resumeHint')}</p>
+                {data.resume.map(item => {
+                  const from = item.episodes[0];
+                  const to = item.episodes[item.episodes.length - 1];
+                  const when = fmtDay(Date.parse(item.at), true);
+                  return (
+                    <div key={item.id} className="wq-card">
+                      {poster(item, item.id)}
+                      <div className="wq-body">
+                        <Link className="wq-title" href={`/anime/${item.id}`}>{item.title ?? item.id}</Link>
+                        <span className="wq-muted">
+                          {item.numEpisodes
+                            ? t('toWatch.resumeDropped', { progress: item.progress, total: item.numEpisodes })
+                            : t('toWatch.resumeDroppedNoTotal', { progress: item.progress })}
+                        </span>
+                        <span className="wq-muted">
+                          {from === to
+                            ? t('toWatch.resumeSeen', { n: to, when })
+                            : t('toWatch.resumeSeenRange', { from, to, when })}
+                          {` · ${t(`activity.source.${item.source}` as TranslationKey)}`}
+                        </span>
+                      </div>
+                      <div className="wq-actions">
+                        <button className="wq-btn" disabled={busy === item.id} onClick={() => answer(item, true)}>
+                          {t('toWatch.resumeYes')}
+                        </button>
+                        <button className="wq-btn secondary" disabled={busy === item.id} onClick={() => answer(item, false)}>
+                          {t('toWatch.resumeNo')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
             <h2>{t('toWatch.out')} <span className="wq-count">{data.toWatch.length}</span></h2>
             {data.toWatch.length === 0 && <p className="wq-muted">{t('toWatch.outEmpty')}</p>}
             {data.toWatch.map(item => (
@@ -258,6 +322,8 @@ export default function ToWatchPage() {
         .wq-page .wq-btn:disabled { opacity: 0.5; cursor: default; }
         .wq-page .wq-btn.secondary { background: var(--bg-tertiary); color: var(--text-primary); }
         .wq-page .wq-caught { margin-top: 1rem; }
+        .wq-page .wq-resume { margin-bottom: 1.5rem; }
+        .wq-page .wq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
         .wq-page .wq-line { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.25rem 0.35rem;
             border-radius: 5px; color: var(--text-primary); text-decoration: none; font-size: 0.88rem; }
         .wq-page .wq-line:hover { background: var(--bg-secondary); }

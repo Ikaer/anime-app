@@ -11,6 +11,12 @@
  * ⚠️ **A duplicate writes NOTHING, on either side** — the first report already
  * did the personal write (Plex and the extension can both see one viewing).
  *
+ * ⚠️ **A `dropped` title is never put back to `watching` here.** From a reporter
+ * the viewing is logged and becomes a « Tu l'as repris ? » question on
+ * `/to-watch` (`domain/resumePrompts.ts`), with nothing written to any provider;
+ * from the app's own episode strip (`source: 'app'`, the owner's click beside the
+ * status control) only the progress moves.
+ *
  * ⚠️ While SIMKL is connected it stays FIRST in personal precedence and is
  * score-only as a writer, so the progress written here does not show as the
  * effective one until SIMKL catches up (or is disconnected).
@@ -24,7 +30,9 @@
 import { getAnimeByCanonicalId } from '@/lib/store';
 import { writePersonal } from '@/lib/providers/writers';
 import { recordWatchEvent } from './watchLog';
-import { scrobbleDecision, type ScrobbleDecision, type WatchSource } from '@/lib/domain/watchLog';
+import { scrobbleDecision, type ScrobbleDecision, type ScrobbleState, type WatchSource } from '@/lib/domain/watchLog';
+import { resumePatch } from '@/lib/domain/resumePrompts';
+import { recordResumePrompt } from './resumePrompts';
 import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
 import { appendLog } from '@/lib/config/connectionLog';
 import { getAiringStore } from '@/lib/providers/anilist/airing';
@@ -37,19 +45,20 @@ export interface ScrobbleResult {
   body: Record<string, unknown>;
 }
 
-function decide(record: AnimeRecord, episode: number, now: number): ScrobbleDecision {
+function stateOf(record: AnimeRecord, now: number): ScrobbleState {
   const { aired, next } = airedState(record.catalog, getAiringStore()[record.id]?.episodes, Math.floor(now / 1000));
-  return scrobbleDecision(
-    {
-      nextEpisode: next?.episode,
-      aired,
-      status: getEffectiveStatus(record),
-      progress: getEffectiveProgress(record),
-      airingStatus: record.catalog.airingStatus,
-      numEpisodes: record.catalog.numEpisodes,
-    },
-    episode
-  );
+  return {
+    nextEpisode: next?.episode,
+    aired,
+    status: getEffectiveStatus(record),
+    progress: getEffectiveProgress(record),
+    airingStatus: record.catalog.airingStatus,
+    numEpisodes: record.catalog.numEpisodes,
+  };
+}
+
+function decide(record: AnimeRecord, episode: number, now: number): ScrobbleDecision {
+  return scrobbleDecision(stateOf(record, now), episode);
 }
 
 /**
@@ -78,7 +87,8 @@ export async function scrobble(
   if (!record) return { status: 404, body: { error: 'Anime not found' } };
 
   const { episode, at, source } = event;
-  const decision = decide(record, episode, now);
+  const state = stateOf(record, now);
+  const decision = scrobbleDecision(state, episode);
   const title = getPrimaryTitle(record);
   const detail = { id: canonicalId, title, episode, source, at };
   if (decision.kind === 'reject') {
@@ -98,13 +108,25 @@ export async function scrobble(
     return { status: 200, body: { logged: true, personal: null } };
   }
 
-  const { outcomes } = await writePersonal(canonicalId, decision.patch);
+  if (decision.kind === 'askResume' && source !== 'app') {
+    recordResumePrompt(canonicalId, { episode, at, source });
+    appendLog('scrobble', 'info', `Scrobble logged — ${title} ep ${episode} (dropped: asking on /to-watch whether it is a resume)`, detail);
+    return { status: 200, body: { logged: true, personal: null, askResume: true } };
+  }
+
+  const patch = decision.kind === 'askResume' ? resumePatch(state, [episode], false) : decision.patch;
+  if (!patch) {
+    appendLog('scrobble', 'info', `Scrobble logged — ${title} ep ${episode} (dropped, personal state unchanged)`, detail);
+    return { status: 200, body: { logged: true, personal: null } };
+  }
+
+  const { outcomes } = await writePersonal(canonicalId, patch);
   const failed = Object.entries(outcomes).filter(([, o]) => o && !o.ok).map(([p]) => p);
   appendLog(
     'scrobble',
     failed.length ? 'error' : 'success',
     `Scrobble — ${title} ep ${episode}${failed.length ? ` (failed on ${failed.join(', ')})` : ''}`,
-    { ...detail, patch: decision.patch, outcomes }
+    { ...detail, patch, outcomes }
   );
-  return { status: 200, body: { logged: true, personal: decision.patch, outcomes } };
+  return { status: 200, body: { logged: true, personal: patch, outcomes } };
 }

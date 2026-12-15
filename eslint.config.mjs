@@ -82,6 +82,7 @@ const WRITE_MODULES = [
   '@/lib/providers/anilist/airing',
   '@/lib/user/scrobble',
   '@/lib/user/streamMappings',
+  '@/lib/user/resumePrompts',
 ].flatMap((p) => [p, p.replace(/^@\/lib\//, '**/'), p.replace(/^@\//, '**/')]);
 
 const GROUP_DELETE_MESSAGE =

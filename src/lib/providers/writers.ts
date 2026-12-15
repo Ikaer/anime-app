@@ -42,6 +42,7 @@ import { updateMalListStatus, deleteMalListEntry } from '@/lib/providers/mal/wri
 import { pushSimklRating, pushSimklStatus, removeSimklEntry } from '@/lib/providers/simkl/write';
 import { pushAnilistEntry, deleteAnilistEntry } from '@/lib/providers/anilist/write';
 import { isPersonalWriterEnabled, isPushOnlyProvider } from '@/lib/providers/registry';
+import { clearResumePrompt } from '@/lib/user/resumePrompts';
 import {
   PROVIDER_CAPABILITIES,
   supportsDimension,
@@ -386,6 +387,12 @@ export async function writePersonal(
   // one (create-not-just-edit for a MAL-less title).
   const found = record !== undefined || active.some(w => w.id === 'local');
   if (!found) return { found: false, outcomes: {} };
+
+  // Any status write — a removal included — answers the « Tu l'as repris ? »
+  // question a reporter left on a dropped title (`domain/resumePrompts.ts`).
+  // `resumeQuestions` also ignores a title no longer dropped on read; this is
+  // the tidy half, so a later re-drop cannot resurface an old question.
+  if (patch.status !== undefined) clearResumePrompt(canonicalId);
 
   // Clearing a status is a whole-entry removal, not a dimension write — a
   // different operation with a different ordering. Route it before any narrowing.

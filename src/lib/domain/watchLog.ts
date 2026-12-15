@@ -89,6 +89,8 @@ export type ScrobbleRejectCode = 'invalid' | 'pastCount' | 'notAired' | 'notStar
 export type ScrobbleDecision =
   | { kind: 'reject'; code: ScrobbleRejectCode; reason: string; limit?: number }
   | { kind: 'logOnly' }
+  /** A `dropped` title: logged, nothing written — the owner says whether it is a resume. */
+  | { kind: 'askResume' }
   | { kind: 'write'; patch: { status?: UserAnimeStatus; progress: number } };
 
 /**
@@ -118,8 +120,12 @@ export type ScrobbleDecision =
  * - **The last episode of a FINISHED show completes it.** Of an airing show it
  *   does not: `numEpisodes` may be the planned count while the finale has not
  *   aired, or simply wrong until the run ends.
- * - Anything else that watches an episode becomes `watching` — including
- *   `dropped` and `on_hold`: playing it IS resuming it.
+ * - ⚠️ **`dropped` is never resumed by a report** — `askResume`: the viewing is
+ *   logged and the owner answers « Tu l'as repris ? » on `/to-watch`
+ *   (`domain/resumePrompts.ts` says why: a reporter cannot tell a resume from the
+ *   tail of the viewing that led to the drop).
+ * - Anything else that watches an episode becomes `watching` — `on_hold` and
+ *   `plan_to_watch` included: playing it IS resuming it.
  */
 export function scrobbleDecision(state: ScrobbleState, episode: number): ScrobbleDecision {
   if (!Number.isInteger(episode) || episode < 1) {
@@ -139,6 +145,7 @@ export function scrobbleDecision(state: ScrobbleState, episode: number): Scrobbl
     };
   }
   if (state.status === 'completed') return { kind: 'logOnly' };
+  if (state.status === 'dropped') return { kind: 'askResume' };
   const progress = state.progress ?? 0;
   const finishes = !!total && episode >= total && state.airingStatus === 'finished_airing';
   if (episode <= progress && !finishes && state.status === 'watching') return { kind: 'logOnly' };

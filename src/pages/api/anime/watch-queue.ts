@@ -1,7 +1,9 @@
 /**
  * GET /api/anime/watch-queue — the daily "what is out to watch" read: episodes
  * out and unwatched, what airs next, what was last watched, and the sequels
- * of recent completions waiting to be started. Computed by the pure
+ * of recent completions waiting to be started, and « Tu l'as repris ? » — the
+ * dropped titles a reporter saw an episode of (`domain/resumePrompts.ts`).
+ * Computed by the pure
  * `domain/watchQueue.ts` over the record, `catalog/anilist_airing.json` and
  * `user/watch_log.json`; this route only projects titles and posters.
  *
@@ -14,12 +16,14 @@
  */
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getAnimeForDisplay } from '@/lib/store';
-import { getPrimaryTitle, posterUrl } from '@/lib/domain/animeUtils';
+import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle, posterUrl } from '@/lib/domain/animeUtils';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { buildWatchQueue } from '@/lib/domain/watchQueue';
 import { getAiringStore } from '@/lib/providers/anilist/airing';
 import { getWatchLog } from '@/lib/user/watchLog';
 import { buildRelationIndex } from '@/lib/domain/relations';
+import { resumeQuestions } from '@/lib/domain/resumePrompts';
+import { getResumePrompts } from '@/lib/user/resumePrompts';
 import type { AnimeRecord } from '@/models/anime';
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -39,6 +43,14 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       return r ? { title: getPrimaryTitle(r, titleLang), picture: posterUrl(r.catalog), mediaType: r.catalog.mediaType } : {};
     };
     const withFace = <T extends { id: string }>(items: T[]) => items.map(i => ({ ...i, ...face(i.id) }));
+    const resume = resumeQuestions(getResumePrompts(), id => {
+      const r = byId.get(id);
+      return r && {
+        status: getEffectiveStatus(r),
+        progress: getEffectiveProgress(r),
+        numEpisodes: r.catalog.numEpisodes,
+      };
+    });
 
     const fetchedAts = Object.values(airing).map(e => e.fetchedAt);
     return res.status(200).json({
@@ -48,6 +60,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       upcoming: withFace(queue.upcoming),
       recentlyWatched: withFace(queue.recentlyWatched),
       sequels: withFace(queue.sequels).map(s => ({ ...s, afterTitle: face(s.afterId).title })),
+      resume: withFace(resume),
       airingFetchedAt: fetchedAts.length ? Math.max(...fetchedAts) : null,
     });
   } catch (error) {

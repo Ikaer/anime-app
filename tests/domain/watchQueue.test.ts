@@ -83,8 +83,8 @@ test('scrobble: a title with nothing out takes its premiere at most, whatever co
 test('scrobble: progress never goes down, and completed is never touched', () => {
   assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 7, numEpisodes: 12 }, 3), { kind: 'logOnly' });
   assert.deepEqual(scrobbleDecision({ status: 'completed', progress: 12, numEpisodes: 12 }, 4), { kind: 'logOnly' });
-  // Resuming a dropped show from an earlier episode keeps the progress, flips the status.
-  assert.deepEqual(scrobbleDecision({ status: 'dropped', progress: 7, numEpisodes: 12 }, 3), {
+  // Resuming an on-hold show from an earlier episode keeps the progress, flips the status.
+  assert.deepEqual(scrobbleDecision({ status: 'on_hold', progress: 7, numEpisodes: 12 }, 3), {
     kind: 'write', patch: { progress: 7, status: 'watching' },
   });
 });
