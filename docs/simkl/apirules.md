@@ -113,6 +113,8 @@ Confirmed empirically — this applies even to undocumented endpoints like `/use
 **Query parameters:** `client_id`, `app-name`, `app-version`
 **Headers:** `Authorization: Bearer ACCESS_TOKEN`, `User-Agent: app-name/version`
 
+Unchanged under OAuth 2.0 ("AUTH V2", this app's auth since 2026-12-19 — see `src/lib/providers/simkl/oauth.ts`): the V2 headers page still lists `client_id`, `app-name`, `app-version` and `User-Agent` as "always". `/oauth2/*` errors use the RFC 6749 envelope (`{error, error_description}`); data-API errors keep `{error, code, message}` (an expired V2 access token: `401 invalid_token`).
+
 ## Misc gotchas
 
 - `watched_at` near `1970-01-01T00:00:01Z` is Simkl's "a very long time ago" placeholder, not a corrupt date.

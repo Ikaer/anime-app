@@ -68,20 +68,20 @@ function normalizeAll(raw: RawAllItems): { entries: SimklPersonalEntry[]; orphan
   return { entries, orphansSkipped };
 }
 
-async function fetchAllItems(token: string, dateFrom?: string): Promise<RawAllItems> {
+async function fetchAllItems(dateFrom?: string): Promise<RawAllItems> {
   // Plain call (NOT extended=ids_only): returns per-item status/rating/progress
   // AND the full ids object incl. mal. `extended=ids_only` strips the personal
   // fields, which is the whole point of this call.
   let path = '/sync/all-items/anime';
   if (dateFrom) path += `?date_from=${encodeURIComponent(dateFrom)}`;
-  const res = await simklFetch(path, token);
+  const res = await simklFetch(path);
   if (!res.ok) throw new Error(`all-items ${res.status}: ${await res.text()}`);
   const text = await res.text();
   return text ? (JSON.parse(text) as RawAllItems) : {};
 }
 
-async function fetchActivities(token: string): Promise<RawActivities> {
-  const res = await simklFetch('/sync/activities', token);
+async function fetchActivities(): Promise<RawActivities> {
+  const res = await simklFetch('/sync/activities');
   if (!res.ok) throw new Error(`activities ${res.status}: ${await res.text()}`);
   return (await res.json()) as RawActivities;
 }
@@ -117,8 +117,8 @@ function dropOrphanedEntries(): number {
 }
 
 /** Reconcile deletions: diff local simkl ids against a simkl_ids_only pull. */
-async function reconcileDeletions(token: string): Promise<number> {
-  const res = await simklFetch('/sync/all-items/anime?extended=simkl_ids_only', token);
+async function reconcileDeletions(): Promise<number> {
+  const res = await simklFetch('/sync/all-items/anime?extended=simkl_ids_only');
   if (!res.ok) throw new Error(`simkl_ids_only ${res.status}: ${await res.text()}`);
   const raw = (await res.json()) as RawAllItems;
   const liveSimklIds = new Set(
@@ -140,22 +140,20 @@ export async function performSimklSync(): Promise<SimklSyncResult> {
   if (getSimklSyncMode() === 'pushOnly') {
     return { ok: true, phase: 'noop', added: 0, removed: 0, orphansSkipped: 0 };
   }
-  const authData = getSimklAuthData();
-  const token = authData.token;
-  if (!token || !isSimklTokenValid(token)) {
+  if (!isSimklTokenValid(getSimklAuthData().token)) {
     return { ok: false, phase: 'noop', added: 0, removed: 0, orphansSkipped: 0, error: 'Not authenticated with SIMKL' };
   }
 
   try {
     const checkpoint = getSimklCheckpoint();
-    const activities = await fetchActivities(token.access_token);
+    const activities = await fetchActivities();
     const remoteAll = activities.anime?.all ?? null;
     const remoteRemoved = activities.anime?.removed_from_list ?? null;
     const remoteRated = activities.anime?.rated_at ?? null;
 
     // Phase 1: initial (no watermark yet)
     if (!checkpoint.lastActivityAll) {
-      const raw = await fetchAllItems(token.access_token);
+      const raw = await fetchAllItems();
       const { entries, orphansSkipped } = normalizeAll(raw);
       upsertSimklEntries(entries);
       const orphaned = dropOrphanedEntries();
@@ -178,8 +176,8 @@ export async function performSimklSync(): Promise<SimklSyncResult> {
     // Rating-only edits are invisible to the delta, so pull the FULL library when
     // rated_at advanced; otherwise a normal delta since the saved watermark.
     const raw = ratedMoved
-      ? await fetchAllItems(token.access_token)
-      : await fetchAllItems(token.access_token, checkpoint.lastActivityAll);
+      ? await fetchAllItems()
+      : await fetchAllItems(checkpoint.lastActivityAll);
     const { entries, orphansSkipped } = normalizeAll(raw);
     upsertSimklEntries(entries);
 
@@ -188,7 +186,7 @@ export async function performSimklSync(): Promise<SimklSyncResult> {
 
     // Deletion reconciliation only when the removed_from_list timestamp moved
     if (remoteRemoved && remoteRemoved !== checkpoint.lastRemovedFromList) {
-      removed += await reconcileDeletions(token.access_token);
+      removed += await reconcileDeletions();
     }
 
     const next: SimklCheckpoint = { lastActivityAll: remoteAll, lastRemovedFromList: remoteRemoved, lastRatedAt: remoteRated };

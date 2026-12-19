@@ -9,6 +9,7 @@ declare const styles: {
   readonly "note": string;
   readonly "off": string;
   readonly "ok": string;
+  readonly "reconnect": string;
   readonly "status": string;
   readonly "textIcon": string;
   readonly "title": string;

@@ -96,7 +96,8 @@ instead:
 - **Heterogeneous, so hand-wired** — sync orchestration (MAL's seasonal crawl vs
   SIMKL's two-phase delta vs AniList's GraphQL batch are not the same operation),
   the connection actions, and the three OAuth token stores (MAL refreshes, SIMKL
-  doesn't expire, AniList is a 1-year clock check).
+  refreshes a 7-day token since its OAuth 2.0 migration, AniList is a 1-year
+  clock check).
 
 `RecoSource` is not really provider-hardcoded either: only 3 of 12 members are
 provider-tied, and those need per-source normalization anyway.

@@ -90,7 +90,8 @@ sits in cleartext beside it buys nothing.
 ## What "minimal config" cannot remove
 
 The user must still **create an OAuth app** on MyAnimeList / SIMKL / AniList and
-register the redirect URI there. The UI makes the app-side trivial: paste the
+register the redirect URI there. On SIMKL it must be an **OAuth 2.0 (V2)** app of
+type « Server apps & services » — a V1 app's client id is refused by the V2 flow. The UI makes the app-side trivial: paste the
 client id, copy the exact redirect URI shown next to the field.
 
 ## Separation of the two pages

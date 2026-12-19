@@ -345,6 +345,9 @@ export default function SettingsPage() {
             {section === 'accounts' && GROUPS.map(group => (
               <section key={group.titleKey} className="group">
                 <h2>{t(group.titleKey)}</h2>
+                {group.titleKey === 'settings.group.simkl' && (
+                  <p className="group-note">{t('settings.simkl.appNote')}</p>
+                )}
                 {group.fields.map(f => {
                   const field = data.fields[f];
                   const isSecret = field.secret;

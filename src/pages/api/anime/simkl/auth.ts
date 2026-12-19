@@ -8,19 +8,26 @@ import {
   isSimklTokenValid,
   saveOAuthState,
   consumeOAuthState,
-  SimklAuthData,
-  SimklUser,
+  exchangeSimklCode,
+  fetchSimklUser,
+  revokeSimklGrant,
 } from '@/lib/providers/simkl/client';
-import { getSimklClientId, getSimklClientSecret, getSimklAppName } from '@/lib/config/settings';
+import {
+  SIMKL_ISSUER,
+  buildSimklAuthorizeUrl,
+  createPkcePair,
+  hasSimklWriteScope,
+} from '@/lib/providers/simkl/oauth';
+import { getSimklClientId } from '@/lib/config/settings';
 import { getSimklRedirectUri } from '@/lib/redirectUri';
 
-// SIMKL credentials resolve at request time via the settings store
-// (settings.json ?? env ?? default). See @/lib/settings.
-const SIMKL_APP_VERSION = '1.0';
-const SIMKL_AUTH_URL = 'https://simkl.com/oauth/authorize';
-const SIMKL_TOKEN_URL = 'https://api.simkl.com/oauth/token';
-const SIMKL_USER_URL = 'https://api.simkl.com/users/settings';
-
+/**
+ * SIMKL OAuth 2.0 (AUTH V2): authorization code + PKCE S256, confidential
+ * client. `login` answers the authorize URL, SIMKL calls back here with `code`
+ * (or `error`), `logout` revokes the grant. Token store, refresh and the API
+ * calls are in `@/lib/providers/simkl/client`; the pure protocol bits in
+ * `@/lib/providers/simkl/oauth`.
+ */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     switch (req.method) {
@@ -40,11 +47,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 }
 
+function queryString(value: string | string[] | undefined): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 async function handleGetAuth(req: NextApiRequest, res: NextApiResponse) {
-  const { code, state, action } = req.query;
+  const code = queryString(req.query.code);
+  const state = queryString(req.query.state);
+  const error = queryString(req.query.error);
+  const action = queryString(req.query.action);
+
+  if (state && error) {
+    // The owner refused on SIMKL's consent page (`access_denied`), or SIMKL
+    // refused the request itself. Either way a browser landing here, not an API call.
+    consumeOAuthState(state);
+    appendLog('simkl-auth', 'error', `SIMKL authorization refused: ${error}`, {
+      description: queryString(req.query.error_description),
+    });
+    res.redirect('/?simkl_auth=error');
+    return;
+  }
 
   if (code && state) {
-    await handleOAuthCallback(req, res, code as string, state as string);
+    await handleOAuthCallback(req, res, code, state);
     return;
   }
 
@@ -89,73 +114,55 @@ async function initiateOAuthFlow(req: NextApiRequest, res: NextApiResponse) {
   }
 
   const state = crypto.randomUUID();
-  saveOAuthState(state);
+  const { verifier, challenge } = createPkcePair();
+  saveOAuthState(state, verifier);
 
-  const authUrl = new URL(SIMKL_AUTH_URL);
-  authUrl.searchParams.set('response_type', 'code');
-  authUrl.searchParams.set('client_id', clientId);
-  authUrl.searchParams.set('redirect_uri', getSimklRedirectUri(req));
-  authUrl.searchParams.set('app-name', getSimklAppName());
-  authUrl.searchParams.set('app-version', SIMKL_APP_VERSION);
-  authUrl.searchParams.set('state', state);
+  const authUrl = buildSimklAuthorizeUrl({
+    clientId,
+    redirectUri: getSimklRedirectUri(req),
+    state,
+    codeChallenge: challenge,
+  });
   appendLog('simkl-auth', 'info', 'SIMKL login initiated');
 
-  res.json({ authUrl: authUrl.toString() });
+  res.json({ authUrl });
 }
 
 async function handleOAuthCallback(req: NextApiRequest, res: NextApiResponse, code: string, state: string) {
-  if (!consumeOAuthState(state)) {
+  const verifier = consumeOAuthState(state);
+  if (!verifier) {
     appendLog('simkl-auth', 'error', 'SIMKL OAuth callback failed: invalid or expired state');
     res.status(400).json({ error: 'Invalid or expired state parameter' });
     return;
   }
+  // RFC 9207: SIMKL names itself on the callback. A different issuer means the
+  // code came from somewhere else; spending it against SIMKL would be wrong.
+  const iss = queryString(req.query.iss);
+  if (iss && iss !== SIMKL_ISSUER) {
+    appendLog('simkl-auth', 'error', `SIMKL OAuth callback failed: unexpected issuer ${iss}`);
+    res.redirect('/?simkl_auth=error');
+    return;
+  }
 
   try {
-    const tokenResponse = await fetch(SIMKL_TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code,
-        client_id: getSimklClientId(),
-        client_secret: getSimklClientSecret(),
-        redirect_uri: getSimklRedirectUri(req),
-        grant_type: 'authorization_code',
-      }),
-    });
+    const previous = getSimklAuthData().token;
+    const token = await exchangeSimklCode(code, getSimklRedirectUri(req), verifier);
+    const user = (await fetchSimklUser(token)) ?? {};
+    saveSimklAuthData(user, token);
 
-    if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
-      throw new Error(`Token exchange failed: ${tokenResponse.status} ${errorText}`);
+    // Each authorization is a new, independent grant: re-connecting does not
+    // retire the old one, so revoke it rather than leave it live on SIMKL.
+    if (previous?.refresh_token && previous.refresh_token !== token.refresh_token) {
+      await revokeSimklGrant(previous);
     }
 
-    const tokenData = (await tokenResponse.json()) as SimklAuthData;
-    tokenData.created_at = Date.now();
-
-    const appName = getSimklAppName();
-    const userUrl = new URL(SIMKL_USER_URL);
-    userUrl.searchParams.set('client_id', getSimklClientId());
-    userUrl.searchParams.set('app-name', appName);
-    userUrl.searchParams.set('app-version', SIMKL_APP_VERSION);
-
-    const userResponse = await fetch(userUrl.toString(), {
-      headers: {
-        Authorization: `Bearer ${tokenData.access_token}`,
-        'User-Agent': `${appName}/${SIMKL_APP_VERSION}`,
-      },
+    appendLog('simkl-auth', 'success', `SIMKL OAuth callback succeeded for user ${user.user?.name ?? 'unknown'}`, {
+      user: user.user?.name,
+      scope: token.scope,
     });
-
-    let userData: SimklUser = {};
-    if (userResponse.ok) {
-      userData = (await userResponse.json()) as SimklUser;
-    } else {
-      console.error('Simkl user info request failed:', userResponse.status, await userResponse.text());
+    if (!hasSimklWriteScope(token)) {
+      appendLog('simkl-auth', 'error', `SIMKL granted "${token.scope ?? ''}" without media:write — ratings and list pushes will be refused`);
     }
-
-    saveSimklAuthData(userData, tokenData);
-
-    appendLog('simkl-auth', 'success', `SIMKL OAuth callback succeeded for user ${userData.user?.name ?? 'unknown'}`, {
-      user: userData.user?.name,
-    });
 
     res.redirect('/?simkl_auth=success');
   } catch (error) {
@@ -168,7 +175,10 @@ async function handleOAuthCallback(req: NextApiRequest, res: NextApiResponse, co
 }
 
 async function logout(res: NextApiResponse) {
+  const { token } = getSimklAuthData();
   clearSimklAuthData();
+  // Best effort, after the local clear: a SIMKL outage must not keep the account linked.
+  if (token) await revokeSimklGrant(token);
   appendLog('simkl-auth', 'info', 'SIMKL account disconnected');
   res.json({ success: true });
 }

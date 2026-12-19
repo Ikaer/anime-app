@@ -22,6 +22,12 @@ interface ProviderCardProps {
   children?: React.ReactNode;
 }
 
+const RECONNECT_KEYS: Record<NonNullable<ProviderStatus['reconnect']>, TranslationKey> = {
+  legacyAuth: 'provider.reconnect.legacyAuth',
+  clientChanged: 'provider.reconnect.clientChanged',
+  readOnlyScope: 'provider.reconnect.readOnlyScope',
+};
+
 const AUTH_KEYS: Record<ProviderAuthKind, TranslationKey> = {
   none: 'provider.auth.none',
   anonymous: 'provider.auth.anonymous',
@@ -137,6 +143,10 @@ const ProviderCard: React.FC<ProviderCardProps> = ({ status, role, authControl, 
       </div>
 
       {note && <p className={styles.note}>{note}</p>}
+      {/* The session still works; this says it will not for long, or not fully. */}
+      {needsAccount && !stale && status.reconnect && (
+        <p className={styles.reconnect}>{t(RECONNECT_KEYS[status.reconnect])}</p>
+      )}
       {authControl && <div className={styles.authSlot}>{authControl}</div>}
       {children && <div className={styles.actions}>{children}</div>}
     </article>

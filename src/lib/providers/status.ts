@@ -26,6 +26,7 @@ import {
 } from '@/lib/providers/capabilities';
 import { getMALAuthData, isMALTokenValid } from '@/lib/providers/mal/client';
 import { getSimklAuthData, isSimklTokenValid } from '@/lib/providers/simkl/client';
+import { simklReconnectReason, type SimklReconnectReason } from '@/lib/providers/simkl/oauth';
 import { getAnilistAuthData, isAnilistTokenValid } from '@/lib/providers/anilist/auth';
 import {
   getMalClientId,
@@ -64,6 +65,12 @@ export interface ProviderStatus {
   tokenValid: boolean;
   /** OAuth client credentials present — false means connecting cannot work yet. */
   configured: boolean;
+  /**
+   * The session works but should be renewed, and why — SIMKL only today: a V1
+   * token (dies with V1, ~April 2027), a grant issued to another app than the
+   * one in Settings, or one granted without write access.
+   */
+  reconnect?: SimklReconnectReason;
   /** Does this provider's personal role participate right now? */
   enabled: boolean;
   /** Push-only (SIMKL's `simklSyncMode`): edits mirrored out, nothing read in. */
@@ -86,6 +93,7 @@ function readAuth(id: ProvenanceSource): {
   connected: boolean;
   tokenValid: boolean;
   configured: boolean;
+  reconnect?: SimklReconnectReason;
   userName?: string;
 } {
   switch (id) {
@@ -104,6 +112,7 @@ function readAuth(id: ProvenanceSource): {
         connected: token != null,
         tokenValid: isSimklTokenValid(token),
         configured: !!getSimklClientId(),
+        reconnect: simklReconnectReason(token, getSimklClientId()) ?? undefined,
         userName: user?.user?.name,
       };
     }

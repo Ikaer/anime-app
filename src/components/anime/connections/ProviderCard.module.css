@@ -73,6 +73,12 @@
   color: var(--text-muted);
 }
 
+.reconnect {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--score-5);
+}
+
 .authSlot,
 .actions {
   display: flex;

@@ -63,10 +63,9 @@ async function attempt(
   endpoint: string,
   bucket: RatingBucket,
   item: Record<string, unknown>,
-  token: string,
 ): Promise<{ status: number; unmatched: boolean; text: string }> {
   const body = { [bucket]: [item] };
-  const res = await simklPost(endpoint, token, body);
+  const res = await simklPost(endpoint, body);
   const text = await res.text();
   console.log(`[simkl-rating] ${endpoint} bucket=${bucket} status=${res.status} req=${JSON.stringify(body)} res=${text}`);
   let unmatched = false;
@@ -87,8 +86,7 @@ export async function pushSimklRating(
   score: number,
   opts: { simklId?: number; mediaType?: string } = {},
 ): Promise<SimklRatingResult> {
-  const { token } = getSimklAuthData();
-  if (!token || !isSimklTokenValid(token)) {
+  if (!isSimklTokenValid(getSimklAuthData().token)) {
     return { ok: false, matched: false, error: 'Not authenticated with SIMKL' };
   }
 
@@ -100,13 +98,13 @@ export async function pushSimklRating(
   try {
     const [primary, secondary] = bucketOrder(opts.mediaType);
 
-    let res = await attempt(endpoint, primary, item, token.access_token);
+    let res = await attempt(endpoint, primary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: primary };
     }
 
     // Self-correct the bucket unknown: retry under the other root key.
-    res = await attempt(endpoint, secondary, item, token.access_token);
+    res = await attempt(endpoint, secondary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: secondary };
     }
@@ -132,8 +130,7 @@ export async function pushSimklStatus(
   status: UserAnimeStatus,
   opts: { simklId?: number; mediaType?: string } = {},
 ): Promise<SimklRatingResult> {
-  const { token } = getSimklAuthData();
-  if (!token || !isSimklTokenValid(token)) {
+  if (!isSimklTokenValid(getSimklAuthData().token)) {
     return { ok: false, matched: false, error: 'Not authenticated with SIMKL' };
   }
   const to = SIMKL_LIST_FOR_STATUS[status];
@@ -145,11 +142,11 @@ export async function pushSimklStatus(
 
   try {
     const [primary, secondary] = bucketOrder(opts.mediaType);
-    let res = await attempt('/sync/add-to-list', primary, item, token.access_token);
+    let res = await attempt('/sync/add-to-list', primary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: primary };
     }
-    res = await attempt('/sync/add-to-list', secondary, item, token.access_token);
+    res = await attempt('/sync/add-to-list', secondary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: secondary };
     }
@@ -185,8 +182,7 @@ export async function removeSimklEntry(
   malId: number,
   opts: { simklId?: number; mediaType?: string } = {},
 ): Promise<SimklRatingResult> {
-  const { token } = getSimklAuthData();
-  if (!token || !isSimklTokenValid(token)) {
+  if (!isSimklTokenValid(getSimklAuthData().token)) {
     return { ok: false, matched: false, error: 'Not authenticated with SIMKL' };
   }
 
@@ -199,12 +195,12 @@ export async function removeSimklEntry(
     // first-class on the READ side but the write root key is undocumented.
     const [primary, secondary] = bucketOrder(opts.mediaType);
 
-    let res = await attempt('/sync/history/remove', primary, item, token.access_token);
+    let res = await attempt('/sync/history/remove', primary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: primary };
     }
 
-    res = await attempt('/sync/history/remove', secondary, item, token.access_token);
+    res = await attempt('/sync/history/remove', secondary, item);
     if (res.status >= 200 && res.status < 300 && !res.unmatched) {
       return { ok: true, matched: true, status: res.status, bucket: secondary };
     }
