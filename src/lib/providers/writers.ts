@@ -210,8 +210,7 @@ const simklWriter: PersonalWriter = {
     if (patch.status) {
       const result = await pushSimklStatus(malId, patch.status, opts);
       if (!result.ok) return { ok: false, matched: result.matched, error: result.error };
-      // SIMKL caps POSTs at 1 req/s per client.
-      if (patch.score !== undefined) await new Promise(r => setTimeout(r, 1100));
+      // No pause before the rating: `simklPost` spaces every SIMKL POST itself.
     }
     if (patch.score !== undefined) {
       const result = await pushSimklRating(malId, patch.score, opts);

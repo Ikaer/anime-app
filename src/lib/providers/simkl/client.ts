@@ -267,6 +267,37 @@ function sendWith(token: SimklAuthData, pathAndQuery: string, init: { method: 'G
   });
 }
 
+// SIMKL allows one POST per second per user token, and asks callers to wait for
+// each request to finish and leave at least a second before the next POST. Every
+// POST goes through `queuePost`, so the rule holds whoever sends: a rating after
+// a list move, a bucket retry right after a `not_found`, the next title of a bulk
+// write, a POST repeated after a 401. A chain rather than a timestamp check, so
+// two POSTs started together still leave one after the other. Per module
+// instance, which is enough: every SIMKL call is made from an API route.
+const SIMKL_POST_GAP_MS = 1100;
+let postChain: Promise<unknown> = Promise.resolve();
+let lastPostDoneAt = 0;
+
+function queuePost(send: () => Promise<Response>): Promise<Response> {
+  const run = postChain.then(async () => {
+    const wait = lastPostDoneAt + SIMKL_POST_GAP_MS - Date.now();
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    try {
+      return await send();
+    } finally {
+      lastPostDoneAt = Date.now();
+    }
+  });
+  postChain = run.catch(() => undefined);
+  return run;
+}
+
+function send(token: SimklAuthData, pathAndQuery: string, init: { method: 'GET' | 'POST'; body?: unknown }) {
+  return init.method === 'POST'
+    ? queuePost(() => sendWith(token, pathAndQuery, init))
+    : sendWith(token, pathAndQuery, init);
+}
+
 /**
  * One authenticated SIMKL call. Supplies the token itself — refreshing it when
  * it is about to expire, and once more on a 401 (expired early, revoked, or a
@@ -276,12 +307,12 @@ function sendWith(token: SimklAuthData, pathAndQuery: string, init: { method: 'G
 async function simklRequest(pathAndQuery: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<Response> {
   const token = await tokenForRequest();
   if (!token) throw new Error('SIMKL session expired — reconnect SIMKL on /connections');
-  const res = await sendWith(token, pathAndQuery, init);
+  const res = await send(token, pathAndQuery, init);
   if (res.status !== 401 || !token.refresh_token) return res;
   await res.text().catch(() => undefined);
   const fresh = await tokenAfter401(token.access_token);
   if (!fresh) throw new Error('SIMKL session expired — reconnect SIMKL on /connections');
-  return sendWith(fresh, pathAndQuery, init);
+  return send(fresh, pathAndQuery, init);
 }
 
 /**
@@ -295,8 +326,8 @@ export function simklFetch(pathAndQuery: string): Promise<Response> {
 
 /**
  * Authenticated SIMKL POST (JSON body), same params and headers as simklFetch.
- * SIMKL serializes writes with a 20s per-user lock and caps POSTs at ~1/sec —
- * callers must issue writes serially (see docs/simkl/apirules.md).
+ * Spaced at least a second after the previous POST has finished (`queuePost`);
+ * SIMKL also serializes writes with a 20s per-user lock (docs/simkl/apirules.md).
  */
 export function simklPost(pathAndQuery: string, body: unknown): Promise<Response> {
   return simklRequest(pathAndQuery, { method: 'POST', body });

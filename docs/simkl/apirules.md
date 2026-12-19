@@ -97,6 +97,7 @@ POST /sync/ratings            # { movies: [{ rating, ids }] }
 
 - **Per-user write lock:** Simkl serializes sync writes with a **20-second per-user lock**. Concurrent writes get `400 { "error": "rate_limit", "error_description": "Another sync is in progress for this user, please retry later." }` — on this, wait and retry once; don't hammer it.
 - **POST requests generally:** capped at **1 request/second** per client; exceeding it triggers temporary throttling.
+- **Developer dashboard figures (2026-12-19), per user access token:** POST **1/s** ("wait for each request to finish and leave at least one second between POSTs"), GET **10/s**. Daily allowance per user **500** (Free) / **1,000** (Pro) / **10,000** (VIP), **shared across all of the user's SIMKL apps**; cached endpoints (catalog summaries, Trending/Calendar files) do not count. This app's use is a handful a day: push-only reads nothing, each edit is 1-2 POSTs, the weekly token refresh goes to `/oauth2/token`. `simklPost` enforces the POST gap itself (`queuePost` in `client.ts`, 1.1 s after the previous POST finished), so no caller sleeps.
 - Repeated rule violations (skipping `date_from`, polling without checking activities first) can get a `client_id` suspended. High-volume plans should DM Simkl on Discord first to get the implementation checked.
 
 ## Polling triggers (client-side, not yet relevant until we build continuous sync)
