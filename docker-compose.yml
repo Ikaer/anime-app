@@ -8,7 +8,7 @@ services:
     # Built by .github/workflows/image.yml on every push to main, never by Portainer (it
     # cannot build on the NUC). The stack follows the "deploy" branch, where that workflow
     # replaces this line with the exact image it pushed; Portainer polls it and redeploys.
-    image: ghcr.io/ikaer/anime-app:${IMAGE_TAG:-latest}
+    image: ghcr.io/ikaer/anime-app:14aad168cd89f77fae3e529028e7e99a603809bb
     pull_policy: always
     ports:
       - "12350:3000"
