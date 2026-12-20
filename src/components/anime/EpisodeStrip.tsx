@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useI18n, useT, type TranslationKey } from '@/lib/i18n';
-import type { StripEpisode } from '@/lib/domain/episodeStrip';
+import type { MarkAllPlan, MarkAllWhen, StripEpisode } from '@/lib/domain/episodeStrip';
 import type { AiringEpisode } from '@/lib/domain/airing';
 import styles from './EpisodeStrip.module.css';
 
@@ -8,8 +8,11 @@ import styles from './EpisodeStrip.module.css';
  * SIMKL's row of episode ticks, on the detail page — it replaced the progress
  * number field. A pill is ticked when it is at or under the progress or when a
  * reporter logged it (`domain/episodeStrip.ts`); a click ticks (a scrobble
- * dated now, the same door as Plex) or unticks it. Everything goes through
- * `…/episodes`, then `onWritten` re-reads the page's personal state.
+ * dated now, the same door as Plex) or unticks it. « Tout marquer vu » ticks
+ * every aired episode, by default logging each at its air date (counted, then
+ * confirmed — tv-show-app's bulk mark), or « sans date » on the progress alone.
+ * Everything goes through `…/episodes`, then `onWritten` re-reads the page's
+ * personal state.
  *
  * Long runs are paged by `PAGE` pills, opening on the page that holds the next
  * episode to watch, so One Piece does not draw 1,100 circles.
@@ -33,6 +36,7 @@ export default function EpisodeStrip({ animeId, onWritten }: { animeId: string; 
   const [page, setPage] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [when, setWhen] = useState<MarkAllWhen>('airDate');
   // The clock the countdown reads, taken when the data lands (render stays pure).
   const [loadedAt, setLoadedAt] = useState(0);
 
@@ -58,6 +62,41 @@ export default function EpisodeStrip({ animeId, onWritten }: { animeId: string; 
     } finally {
       setBusy(false);
     }
+  };
+
+  /** « Tout marquer vu »: at air date, the plan is counted first and confirmed. */
+  const markAll = async () => {
+    if (when === 'undated') { post({ all: true, when }); return; }
+    setBusy(true);
+    setError(null);
+    let plan: MarkAllPlan;
+    try {
+      const res = await fetch(`/api/anime/animes/${animeId}/episodes`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ all: true, when, dryRun: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(json.error ?? t('personalEdit.writeFailed')); return; }
+      plan = json;
+    } finally {
+      setBusy(false);
+    }
+    const { events, undated } = plan;
+    if (events.length || undated) {
+      const date = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+      const from = events.length ? date(events[0].at) : '';
+      const to = events.length ? date(events[events.length - 1].at) : '';
+      const range = from === to ? from : `${from} → ${to}`;
+      const n = events.length + undated;
+      const message = !events.length
+        ? t('episodes.markAllConfirmUndated')
+        : undated
+          ? t('episodes.markAllConfirmMixed', { n, dated: events.length, range })
+          : n === 1
+            ? t('episodes.markAllConfirmOne', { ep: events[0].episode, date: range })
+            : t('episodes.markAllConfirm', { n, range });
+      if (!window.confirm(message)) return;
+    }
+    post({ all: true, when });
   };
 
   if (!data) return <div className={styles.info}>{error ?? t('common.loading')}</div>;
@@ -128,9 +167,21 @@ export default function EpisodeStrip({ animeId, onWritten }: { animeId: string; 
       )}
 
       <div className={styles.actions}>
-        <button type="button" className={styles.link} disabled={busy || !data.aired} onClick={() => post({ all: true })}>
-          {t('episodes.markAll')}
-        </button>
+        <span className={styles.markAll}>
+          <button type="button" className={styles.link} disabled={busy || !data.aired} onClick={markAll}>
+            {t('episodes.markAll')}
+          </button>
+          <select
+            className={styles.when}
+            value={when}
+            disabled={busy || !data.aired}
+            aria-label={t('episodes.markAllWhen')}
+            onChange={e => setWhen(e.target.value as MarkAllWhen)}
+          >
+            <option value="airDate">{t('episodes.whenAirDate')}</option>
+            <option value="undated">{t('episodes.whenUndated')}</option>
+          </select>
+        </span>
         <button
           type="button"
           className={styles.link}

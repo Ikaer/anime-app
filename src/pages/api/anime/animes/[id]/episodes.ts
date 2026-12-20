@@ -1,12 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getAnimeByCanonicalId, isCanonicalId } from '@/lib/store';
 import { ensureFullSchedule } from '@/lib/providers/anilist/airing';
-import { getWatchLog, removeWatchEvents } from '@/lib/user/watchLog';
+import { getWatchLog, recordWatchEvents, removeWatchEvents } from '@/lib/user/watchLog';
 import { scrobble } from '@/lib/user/scrobble';
 import { writePersonal } from '@/lib/providers/writers';
 import { airedState } from '@/lib/domain/airing';
-import { buildEpisodeStrip, markAllDecision, unmarkDecision } from '@/lib/domain/episodeStrip';
-import { getEffectiveProgress, getEffectiveStatus } from '@/lib/domain/animeUtils';
+import { airDateLookup } from '@/lib/domain/airDates';
+import { buildEpisodeStrip, isMarkAllWhen, markAllDecision, planMarkAll, unmarkDecision } from '@/lib/domain/episodeStrip';
+import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
 import { appendLog } from '@/lib/config/connectionLog';
 
 /**
@@ -19,7 +20,11 @@ import { appendLog } from '@/lib/config/connectionLog';
  *   as Plex and the extension.
  * - POST `{ unmark: n }` → drops episode n's log rows, and the progress back to
  *   n − 1 when it covered n.
- * - POST `{ all: true }` → the progress up to what has aired, no log rows.
+ * - POST `{ all: true, when?: 'airDate' | 'undated', dryRun? }` → the progress
+ *   up to what has aired. `airDate` also logs each newly ticked episode at its
+ *   air date (`planMarkAll`), one write, one log line; `undated` (the default)
+ *   writes no row. `dryRun` answers the plan — `{ events, undated }` — and
+ *   writes nothing (the page's confirm).
  * - POST `{ none: true }` → every log row of the title, and the progress to 0.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -53,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'POST') {
-    const b = (req.body ?? {}) as { mark?: unknown; unmark?: unknown; all?: unknown; none?: unknown };
+    const b = (req.body ?? {}) as { mark?: unknown; unmark?: unknown; all?: unknown; none?: unknown; when?: unknown; dryRun?: unknown };
     const personal = { status: getEffectiveStatus(record), progress: getEffectiveProgress(record) };
 
     if (b.mark !== undefined) {
@@ -70,10 +75,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.json({ removed, personal: patch, outcomes });
     }
     if (b.all === true) {
+      const when = b.when ?? 'undated';
+      if (!isMarkAllWhen(when)) return res.status(400).json({ error: 'when must be airDate or undated' });
       const patch = markAllDecision(personal, { aired: state.aired, airingStatus: facts.airingStatus });
       if (!patch) return res.status(422).json({ error: 'No aired episode is known' });
+      const plan = when === 'airDate'
+        ? planMarkAll(
+            { progress: personal.progress, log: getWatchLog()[id] ?? [], aired: state.aired },
+            airDateLookup(record.catalog, entry?.episodes ?? []),
+            now
+          )
+        : { events: [], undated: 0 };
+      if (b.dryRun === true) return res.json(plan);
+
+      // Rows first, then the personal state — `scrobble()`'s order.
+      const dated = plan.events.length ? recordWatchEvents(id, plan.events) : 0;
       const { outcomes } = await writePersonal(id, patch);
-      return res.json({ personal: patch, outcomes });
+      if (when === 'airDate') {
+        const first = plan.events[0], last = plan.events[plan.events.length - 1];
+        appendLog('scrobble', 'success',
+          `Marked all — ${getPrimaryTitle(record)}: ${dated} episode(s) logged at air date${first ? ` (ep ${first.episode} → ${last.episode})` : ''}, ${plan.undated} undated`,
+          { id, dated, undated: plan.undated, patch });
+      }
+      return res.json({ personal: patch, outcomes, dated });
     }
     if (b.none === true) {
       const removed = removeWatchEvents(id);

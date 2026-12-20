@@ -16,9 +16,12 @@
  *   goes down, and it exists only because the owner asked for it on that
  *   episode; `scrobbleDecision`'s "never down" guards against a late reporter,
  *   not against this.
- * - **Tout marquer** sets the progress to what has aired WITHOUT writing a log
- *   row per episode: twenty rows dated "now" would put a binge that never
- *   happened at the top of /activity.
+ * - **Tout marquer** sets the progress to what has aired. « sans date » writes
+ *   no log row: twenty rows dated "now" would put a binge that never happened
+ *   at the top of /activity. « à leur date de diffusion » (the default,
+ *   tv-show-app's bulk mark) also logs each newly ticked episode AT ITS AIR
+ *   DATE (`planMarkAll`, dates from `domain/airDates.ts`), so a catch-up lands
+ *   on the days the episodes came out — never "now".
  */
 import type { UserAnimeStatus } from '@/models/anime';
 import type { AiringEpisode } from './airing';
@@ -102,6 +105,50 @@ export function markAllDecision(
   const progress = Math.max(state.progress ?? 0, facts.aired);
   if (finished) return { progress, status: 'completed' };
   return { progress, ...(state.status !== 'watching' ? { status: 'watching' } : {}) };
+}
+
+export type MarkAllWhen = 'airDate' | 'undated';
+export const MARK_ALL_WHENS: readonly MarkAllWhen[] = ['airDate', 'undated'];
+
+export function isMarkAllWhen(v: unknown): v is MarkAllWhen {
+  return typeof v === 'string' && (MARK_ALL_WHENS as readonly string[]).includes(v);
+}
+
+export interface MarkAllPlan {
+  /** Log rows to add, `source: 'app'`, episode order. */
+  events: WatchEvent[];
+  /** Episodes newly ticked with no known air date: covered by the progress alone. */
+  undated: number;
+}
+
+/**
+ * « Tout marquer vu » at air date: what the strip shows UNWATCHED among the
+ * aired episodes — past the progress and never logged — each dated at its air
+ * date when known. Rules, each silent if dropped:
+ *
+ * - ⚠️ **An episode already ticked gets no row**, whether by the progress or by
+ *   the log: a bulk mark is a catch-up, never a rewatch, and a row under the
+ *   progress would invent a date for a viewing the owner recorded without one.
+ * - ⚠️ **No date, no row** — never "now" as a stand-in, the very block this
+ *   exists to avoid. The progress `markAllDecision` writes still ticks it.
+ * - **A date in the future dates nothing** (a slot re-timed later than the run
+ *   the catalog counts as aired).
+ */
+export function planMarkAll(
+  input: { progress?: number; log: readonly WatchEvent[]; aired: number | null },
+  airDate: (episode: number) => string | undefined,
+  nowMs: number
+): MarkAllPlan {
+  const logged = new Set(input.log.map(e => e.episode));
+  const events: WatchEvent[] = [];
+  let undated = 0;
+  for (let n = (input.progress ?? 0) + 1; n <= (input.aired ?? 0); n++) {
+    if (logged.has(n)) continue;
+    const at = airDate(n);
+    if (at && Date.parse(at) <= nowMs) events.push({ episode: n, at, source: 'app' });
+    else undated++;
+  }
+  return { events, undated };
 }
 
 /** The log without one episode's rows (or without all of the title's). Never mutates. */

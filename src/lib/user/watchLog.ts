@@ -28,6 +28,22 @@ export function recordWatchEvent(canonicalId: string, event: WatchEvent): boolea
 }
 
 /**
+ * Several viewings of ONE title at once — the strip's « Tout marquer vu » at
+ * air date (`planMarkAll`). Same duplicate rule as one row, ONE write. Returns
+ * how many were new.
+ */
+export function recordWatchEvents(canonicalId: string, events: readonly WatchEvent[]): number {
+  let log = getWatchLog();
+  let added = 0;
+  for (const event of events) {
+    const r = appendWatchEvent(log, canonicalId, event);
+    if (r.added) { log = r.log; added++; }
+  }
+  if (added) writeJsonFile(WATCH_LOG_FILE, log);
+  return added;
+}
+
+/**
  * Drop a title's rows for one episode, or all of them — the owner unticking on
  * the detail page. ⚠️ Deletes durable user data, so only that explicit act
  * calls it. Returns whether anything was removed.

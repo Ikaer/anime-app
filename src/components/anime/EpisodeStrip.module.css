@@ -23,5 +23,12 @@
 }
 .link:hover:not(:disabled) { color: var(--text-primary); }
 .link:disabled { opacity: 0.4; cursor: default; }
+/* « Tout marquer vu » + its date choice read as one phrase: kept on one line. */
+.markAll { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.when {
+  background: var(--bg-tertiary); color: var(--text-secondary); font: inherit;
+  border: 1px solid var(--border-color); border-radius: 4px; padding: 0.1rem 0.25rem;
+}
+.when:disabled { opacity: 0.4; }
 .count { color: var(--text-primary); font-weight: 600; }
 .error { color: #f87171; font-size: 0.8rem; }

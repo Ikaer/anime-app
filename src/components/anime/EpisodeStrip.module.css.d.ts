@@ -7,9 +7,11 @@ declare const styles: {
   readonly "grid": string;
   readonly "info": string;
   readonly "link": string;
+  readonly "markAll": string;
   readonly "nav": string;
   readonly "strip": string;
   readonly "watched": string;
+  readonly "when": string;
 };
 export = styles;
 
