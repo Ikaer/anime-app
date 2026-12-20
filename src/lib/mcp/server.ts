@@ -42,6 +42,27 @@ const MAX_LIST_LIMIT = 100;
 const STATUSES = ['watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch', 'not_defined'] as const;
 
 /**
+ * The store's whole `catalog.mediaType` vocabulary (MAL's `media_type` strings),
+ * measured on the live store 2026-12-20, minus `unknown` (68 titles). Wider than
+ * the sidebar's `MEDIA_TYPES` on purpose: a model must be able to name
+ * `tv_special`, which is a DIFFERENT value from `special` (799 vs 1,744 titles)
+ * and matches only when listed. An enum rather than free text so the choice is
+ * offered, not guessed — a guessed "film" or "TV" would match nothing, silently.
+ */
+const MEDIA_TYPES = ['tv', 'movie', 'ona', 'ova', 'special', 'tv_special', 'music', 'pv', 'cm'] as const;
+
+const mediaTypesParam = () => z.array(z.enum(MEDIA_TYPES)).optional()
+  .describe('Any listed type matches. "tv" TV series, "movie" film, "ona" web series, "ova" direct-to-video, ' +
+    '"special" and "tv_special" (two distinct values — list both for every special), "music" music video, ' +
+    '"pv" promo video, "cm" commercial. Omit for every type.');
+
+/** `"YYYY-season"`, the `/` list's and the MCP's one season key. */
+const seasonsParam = (extra: string) => z.array(z.string().regex(/^\d{4}-(winter|spring|summer|fall)$/)).optional()
+  .describe('Premiere seasons as "YYYY-season" (winter|spring|summer|fall), e.g. ["2027-winter"]. Any listed ' +
+    'season matches. A title belongs to the season it STARTED airing in, so a two-cour show is not in its ' +
+    'second cour\'s season.' + extra);
+
+/**
  * Shared by `box_candidates` and `get_box`: a box's reco profile re-weights the
  * ranking, and the craft families it turns on are a RETRIEVAL knob on a small
  * box (docs/recoProfiles/DESIGN.md §2) — "more by these people", not a learned
@@ -148,7 +169,20 @@ export function buildServer(): McpServer {
         'by one. Favourites: statuses ["completed"], sortBy "my_score", sortDir "desc" — ' +
         'which orders each split score by `subTier`, so the top of the 10s comes first. ' +
         'Unwatched catalog: statuses ["not_defined"]. Results are paged: check `total` and ' +
-        '`hasMore`, and page on with `offset` rather than assuming you saw everything.',
+        '`hasMore`, and page on with `offset` rather than assuming you saw everything. ' +
+        'A SEASON BY THE OWNER\'S TASTE: seasons ["2027-winter"], sortBy "affinity" (add mediaTypes ["tv"] ' +
+        'for series only). This is the app\'s « Recommandé » mark, the same ranking as its main list: a ' +
+        'metadata-only score (genres, AniList tags, key staff, studio, favourite people, minus resemblance ' +
+        'to what the owner dropped), so it works before a title airs, unlike recommend. Each judged card ' +
+        'carries `affinity.percentile` — the share of the whole unseen catalog it outranks, so a weak ' +
+        'season can top out at 80 — plus `mark` ("strong" = ★ top 3%, "notable" = ☆ top 10%) and `why` ' +
+        'when badged. Not judged, and sorted last: titles already watched or watching (plan_to_watch IS ' +
+        'judged), titles with no AniList metadata yet, sequels of a show the owner has not seen, and ' +
+        'titles they hid or ignored. `affinityCoverage` says how many were judged; say so when it is ' +
+        'low. Before and in the first weeks of a season the score runs on thin metadata (AniList tags ' +
+        'arrive as a show airs), so treat it as a first read, not a verdict. `anticipation` (MAL members ' +
+        'ranked within the season, only while there is no community mean) is hype, NOT taste, and is ' +
+        'never part of the affinity score.',
       inputSchema: {
         statuses: z.array(z.enum(STATUSES)).optional()
           .describe("Effective watch status. Omit for every title in the catalog."),
@@ -160,16 +194,17 @@ export function buildServer(): McpServer {
         maxMean: z.number().min(0).max(10).optional().describe('Upper bound on the community mean.'),
         minYear: z.number().int().optional().describe('Earliest release year, inclusive.'),
         maxYear: z.number().int().optional().describe('Latest release year, inclusive.'),
+        seasons: seasonsParam(''),
         genres: z.array(z.string()).optional()
           .describe('Genre/theme/demographic names, ALL of which must be present. Get exact names from list_genres.'),
-        mediaTypes: z.array(z.string()).optional()
-          .describe('e.g. "tv", "movie", "ova", "ona", "special".'),
+        mediaTypes: mediaTypesParam(),
         search: z.string().optional().describe('Substring match on the title, combined with the other filters.'),
         ratedOnly: z.boolean().optional().describe('Only titles the owner has scored.'),
         unratedOnly: z.boolean().optional().describe('Only titles the owner has NOT scored.'),
         includeHidden: z.boolean().optional().describe('Include titles the owner hid. Default false.'),
         sortBy: z.enum(MCP_SORT_KEYS).optional()
-          .describe('Default "my_score". "mean" is the community score; "my_score" is the owner\'s, ordered by `subTier` inside a split score.'),
+          .describe('Default "my_score". "mean" is the community score; "my_score" is the owner\'s, ordered by `subTier` ' +
+            'inside a split score; "affinity" is the « Recommandé » score, unjudged titles last in either direction.'),
         sortDir: z.enum(['asc', 'desc']).optional().describe('Default "desc".'),
         limit: z.number().int().min(1).max(MAX_LIST_LIMIT).optional()
           .describe(`Page size (default 20, max ${MAX_LIST_LIMIT}).`),
@@ -248,7 +283,7 @@ export function buildServer(): McpServer {
           .describe('Minimum owner score for a completed title to seed the feed. Defaults to the stored setting.'),
         diversity: z.number().min(0).optional()
           .describe('0 (default) keeps the pure affinity order; higher spreads genres/studios apart.'),
-        mediaTypes: z.array(z.string()).optional().describe('e.g. "tv", "movie", "ova".'),
+        mediaTypes: mediaTypesParam(),
         genres: z.array(z.string()).optional().describe('ALL must be present. Exact names from list_genres.'),
         minMean: z.number().min(0).max(10).optional().describe('Lower bound on the COMMUNITY mean.'),
         maxMean: z.number().min(0).max(10).optional().describe('Upper bound on the community mean.'),
@@ -321,11 +356,12 @@ export function buildServer(): McpServer {
         maxGap: z.number().int().optional()
           .describe('Only titles at most this gap. Use e.g. -3 for "much lower than MAL". Narrows `items`/`total` only, NOT `distribution`/`gapSummary`.'),
         genres: z.array(z.string()).optional().describe('ALL must be present. Exact names from list_genres.'),
-        mediaTypes: z.array(z.string()).optional().describe('e.g. "tv", "movie", "ova".'),
+        mediaTypes: mediaTypesParam(),
         minYear: z.number().int().optional().describe('Earliest release year, inclusive.'),
         maxYear: z.number().int().optional().describe('Latest release year, inclusive.'),
-        seasons: z.array(z.string().regex(/^\d{4}-(winter|spring|summer|fall)$/)).optional()
-          .describe('Premiere seasons as "YYYY-season" (winter|spring|summer|fall), e.g. ["2024-fall"]. Any listed season matches. A title belongs to the season it STARTED airing in, so a two-cour show is not in its second cour\'s season. Selects the board, so `distribution`/`gapSummary` describe the season. For "my tier list of a season" use axis "me".'),
+        seasons: seasonsParam(' Selects the board, so `distribution`/`gapSummary` describe the season. ' +
+          'For "my tier list of a season" use axis "me". For the UNSEEN titles of a season ranked by taste, ' +
+          'use list_anime with sortBy "affinity".'),
         search: z.string().optional().describe('Substring match on the title.'),
         sortBy: z.enum(['gap', 'abs_gap', 'my_score', 'mean', 'title']).optional()
           .describe('Default "gap" (signed). "abs_gap" ranks by disagreement size regardless of direction. "my_score" orders by `subTier` inside a split score.'),

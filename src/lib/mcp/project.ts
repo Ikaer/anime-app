@@ -15,7 +15,7 @@
  * callers hold, so every function below BUILDS a new object and never mutates or
  * trims a record in place.
  */
-import type { AnimeRecord } from '@/models/anime';
+import type { AffinityMark, AffinityTier, AnimeRecord, AnticipationMark } from '@/models/anime';
 import {
   getPrimaryTitle,
   getSecondaryTitle,
@@ -52,6 +52,82 @@ export interface McpAnimeCard {
    */
   subTier?: number;
   progress?: number;
+}
+
+/**
+ * The main list's « Recommandé » verdict on a title, as `list_anime` reports it.
+ * Only on titles the mark judges (unseen or plan-to-watch, with AniList metadata,
+ * not a premature sequel, not ignored).
+ */
+export interface McpAffinity {
+  /**
+   * Share of the scoreable UNSEEN CATALOG this title outranks, 0-100 — never a
+   * rank inside the current query, so a weak season can come out with nothing
+   * above 80 and a strong one with ten titles above 95.
+   */
+  percentile: number;
+  /** The badge on `/`: `strong` = ★ « Recommandé » (top 3%), `notable` = ☆ « À regarder » (top 10%). */
+  mark?: AffinityTier;
+  /** What earned the badge, strongest first — fields `genre`/`studio`/`anilistTags`/`anilistStaff`/`favPeople`. */
+  why?: { field: string; values: string[] }[];
+}
+
+/** MAL members read as anticipation, ranked within the title's own premiere season. */
+export interface McpAnticipation {
+  members: number;
+  rankInSeason: number;
+  seasonSize: number;
+}
+
+/** A `list_anime` card: the shared card plus the main list's marks. */
+export interface McpListCard extends McpAnimeCard {
+  /** Premiere season, `"YYYY-season"` — only when the query filtered by season. */
+  season?: string;
+  affinity?: McpAffinity;
+  anticipation?: McpAnticipation;
+}
+
+/** What the marks index knows about one title — see `projectListCard`. */
+export interface ListCardMarks {
+  /** `AffinityIndex.percentileOf` the title's score, in [0,1]; absent when it is not judged. */
+  percentile?: number;
+  mark?: AffinityMark;
+  anticipation?: AnticipationMark;
+}
+
+/**
+ * `projectCard` plus the main list's marks. Kept OFF the shared card on purpose:
+ * `recommend` and `similar_to` already explain their own ranking, and a second
+ * verdict from different evidence (metadata-only vs crowd-anchored) reads as a
+ * contradiction the moment the two disagree — the reason `/recommendations` and
+ * `/mix` do not show the mark either.
+ */
+export function projectListCard(
+  a: AnimeRecord,
+  titleLang: TitleLanguage,
+  subTierOf: SubTierOf,
+  marks: ListCardMarks,
+  withSeason: boolean,
+): McpListCard {
+  const card: McpListCard = projectCard(a, titleLang, subTierOf);
+  const s = a.catalog.startSeason;
+  if (withSeason && s) card.season = `${s.year}-${s.season}`;
+  if (marks.percentile != null) {
+    card.affinity = compact({
+      percentile: Math.round(marks.percentile * 100),
+      mark: marks.mark?.tier,
+      // Copied: the mark is the shared index's object (see the file header).
+      why: marks.mark?.why.map(w => ({ field: w.field, values: [...w.values] })),
+    });
+  }
+  if (marks.anticipation) {
+    card.anticipation = {
+      members: marks.anticipation.users,
+      rankInSeason: marks.anticipation.rank,
+      seasonSize: marks.anticipation.cohort,
+    };
+  }
+  return card;
 }
 
 /** What `get_anime` returns: the card plus everything a model needs to reason. */

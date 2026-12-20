@@ -24,6 +24,7 @@ const SERVER_ONLY = [
   '@/lib/reco/feed',
   '@/lib/reco/groups',
   '@/lib/reco/ignored',
+  '@/lib/reco/listMarks',
   '@/lib/reco/markHistoryStore',
   '@/lib/reco/mixFetch',
   '@/lib/reco/profilePreview',

@@ -16,6 +16,7 @@ import {
   buildAffinityIndex,
   buildAnticipationIndex,
   AFFINITY_TIER_PERCENTILE,
+  sortByAffinity,
 } from '@/lib/reco/affinity';
 import { flooredFieldMatch, type FieldProfile, type FieldValue } from '@/lib/reco/scoring';
 import type { AnimeRecord, SeasonName } from '@/models/anime';
@@ -185,4 +186,25 @@ test('anticipation ranks inside one season and never lands on a rated title', ()
   assert.equal(index.get('w0')!.rank, 10);
   assert.equal(index.has('w99'), false, 'a title with a mean has a score to show instead');
   assert.equal(index.has('lonely'), false, 'a cohort below the minimum reports nothing');
+});
+
+test('sortByAffinity: unjudged rows sort last either way, and the input array is never reordered', () => {
+  // ⚠️ The `/` list and the MCP's `list_anime` both sort through this. Called
+  // with no filter, `rows` IS the shared row-cache array: sorting it in place
+  // would silently reorder every other reader's view of the store. And a row the
+  // mark does not judge (already seen, no metadata yet) must not open an
+  // ascending sort — it would bury the season's actual lowest-affinity titles
+  // under titles the score says nothing about.
+  const rows = [{ id: 'seen' }, { id: 'low' }, { id: 'high' }, { id: 'thin' }, { id: 'mid' }];
+  const scores = new Map([['low', 0.1], ['mid', 0.5], ['high', 0.9]]);
+  const before = rows.map(r => r.id);
+
+  const desc = sortByAffinity(rows, scores, 'desc').map(r => r.id);
+  const asc = sortByAffinity(rows, scores, 'asc').map(r => r.id);
+
+  assert.deepEqual(desc.slice(0, 3), ['high', 'mid', 'low']);
+  assert.deepEqual(asc.slice(0, 3), ['low', 'mid', 'high']);
+  assert.deepEqual(new Set(desc.slice(3)), new Set(['seen', 'thin']), 'unjudged last, descending');
+  assert.deepEqual(new Set(asc.slice(3)), new Set(['seen', 'thin']), 'unjudged last, ascending');
+  assert.deepEqual(rows.map(r => r.id), before, 'the input array is untouched');
 });

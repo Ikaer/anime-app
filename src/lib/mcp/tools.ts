@@ -45,7 +45,13 @@ import {
   GAP_ROWS, TIER_SCORES, TIER_STATUSES,
   clampGapRow, gapOf, meanRow, providerMeans, type GapProvider, type TierAxis,
 } from '@/lib/domain/tierGap';
-import { projectCard, projectDetail, type McpAnimeCard, type McpAnimeDetail } from '@/lib/mcp/project';
+import {
+  projectCard, projectDetail, projectListCard, type McpAnimeCard, type McpAnimeDetail, type McpListCard,
+} from '@/lib/mcp/project';
+import { sortByAffinity } from '@/lib/reco/affinity';
+// Reads the marks only — the ignored set and favourite people it scores with are
+// read-only there, their writers blocked by name in eslint.config.mjs.
+import { getListMarks } from '@/lib/reco/listMarks';
 import { subTierReader, type SubTierOf } from '@/lib/domain/subTiers';
 // Reader only — `setSubTierLayout` is blocked by name in eslint.config.mjs.
 import { getSubTiers } from '@/lib/user/subTiers';
@@ -205,10 +211,13 @@ export function getAnime(id: string, titleLang: TitleLanguage): GetAnimeResult {
  * there would mean inventing a URL code and a sidebar option for a sort no page
  * offers. The two personal keys are ordered here; every catalog key delegates to
  * the shared `sortAnimeRecords`, so there is still ONE catalog sort implementation.
+ * `affinity` is the third key ordered here, through the same `sortByAffinity` and
+ * the same marks index as the `/` list's affinity sort (`reco/listMarks.ts`).
  */
 export const MCP_SORT_KEYS = [
   'my_score',
   'my_progress',
+  'affinity',
   'mean',
   'title',
   'start_date',
@@ -230,6 +239,8 @@ export interface ListAnimeParams {
   maxMean?: number;
   minYear?: number;
   maxYear?: number;
+  /** Premiere seasons as `"YYYY-season"` keys — `TierListParams.seasons`' format and rule. */
+  seasons?: string[];
   genres?: string[];
   mediaTypes?: string[];
   search?: string;
@@ -243,19 +254,41 @@ export interface ListAnimeParams {
 }
 
 export interface ListAnimeResult {
-  items: McpAnimeCard[];
+  items: McpListCard[];
   /** Matches BEFORE paging — so a truncated answer is visible, never silent. */
   total: number;
   offset: number;
   limit: number;
   /** True when more matches remain; page on with `offset`. */
   hasMore: boolean;
+  /**
+   * Only when sorted by `affinity`: how many of `total` the mark could judge at
+   * all, and from how many seeds. The rest sort last, and the number is what
+   * tells "not judged" (seen, no metadata yet, a premature sequel) apart from
+   * "judged low" — the `/` list's declare-the-degraded-mode posture.
+   */
+  affinityCoverage?: { scored: number; of: number; seeds: number };
+  note?: string;
 }
 
 /**
- * `my_score` / `my_progress` here; every other key delegates to the shared sorter.
- * `my_score` orders by the sub-tier where the owner split a score, so the top of
- * their 10s comes first rather than the 10s in catalog order.
+ * A title belongs to the season it STARTED airing in (`catalog.startSeason`, the
+ * `/` list's season filter), so a two-cour show is not in its second cour's.
+ * Shared by `list_anime` and `tier_list`.
+ */
+function filterBySeasons(rows: AnimeRecord[], seasons: string[] | undefined): AnimeRecord[] {
+  if (!seasons || seasons.length === 0) return rows;
+  const wanted = new Set(seasons);
+  return rows.filter(a => {
+    const s = a.catalog.startSeason;
+    return s != null && wanted.has(`${s.year}-${s.season}`);
+  });
+}
+
+/**
+ * `my_score` / `my_progress` / `affinity` here; every other key delegates to the
+ * shared sorter. `my_score` orders by the sub-tier where the owner split a score,
+ * so the top of their 10s comes first rather than the 10s in catalog order.
  */
 function sortRecords(
   rows: AnimeRecord[],
@@ -263,7 +296,9 @@ function sortRecords(
   dir: 'asc' | 'desc',
   titleLang: TitleLanguage,
   subTierOf: SubTierOf,
+  affinityScores: ReadonlyMap<string, number>,
 ): AnimeRecord[] {
+  if (key === 'affinity') return sortByAffinity(rows, affinityScores, dir);
   if (key !== 'my_score' && key !== 'my_progress') {
     return sortAnimeRecords(rows, key as SortColumn, dir, titleLang);
   }
@@ -324,6 +359,8 @@ export function listAnime(params: ListAnimeParams, titleLang: TitleLanguage): Li
     genres: params.genres,
   });
 
+  rows = filterBySeasons(rows, params.seasons);
+
   if (params.statuses && params.statuses.length > 0) {
     const wanted = new Set(params.statuses);
     rows = rows.filter(a => wanted.has(getEffectiveStatus(a) ?? 'not_defined'));
@@ -341,17 +378,44 @@ export function listAnime(params: ListAnimeParams, titleLang: TitleLanguage): Li
     rows = rows.filter(a => { const s = getEffectiveScore(a); return s != null && s <= max; });
   }
 
-  const total = rows.length;
-  const sorted = sortRecords(rows, params.sortBy ?? 'my_score', params.sortDir ?? 'desc', titleLang, subTierOf);
-  const page = sorted.slice(offset, offset + limit);
+  // Over the WHOLE store (`all`), never the filtered rows: the percentiles and
+  // the tier cuts are a function of the entire scoreable unseen catalog, and the
+  // `/` list reads this same memoized index.
+  const marks = getListMarks(all);
+  const scores = marks.affinity.scores;
+  const sortBy = params.sortBy ?? 'my_score';
 
-  return {
-    items: page.map(a => projectCard(a, titleLang, subTierOf)),
+  const total = rows.length;
+  const sorted = sortRecords(rows, sortBy, params.sortDir ?? 'desc', titleLang, subTierOf, scores);
+  const page = sorted.slice(offset, offset + limit);
+  const withSeason = (params.seasons?.length ?? 0) > 0;
+
+  const result: ListAnimeResult = {
+    items: page.map(a => {
+      const score = scores.get(a.id);
+      return projectListCard(a, titleLang, subTierOf, {
+        percentile: score === undefined ? undefined : marks.affinity.percentileOf(score),
+        mark: marks.affinity.marks.get(a.id),
+        anticipation: marks.anticipation.get(a.id),
+      }, withSeason);
+    }),
     total,
     offset,
     limit,
     hasMore: total > offset + page.length,
   };
+
+  if (sortBy === 'affinity') {
+    result.affinityCoverage = {
+      scored: rows.reduce((n, a) => n + (scores.has(a.id) ? 1 : 0), 0),
+      of: total,
+      seeds: marks.affinity.seedCount,
+    };
+    if (marks.affinity.seedCount === 0) {
+      result.note = 'No seeds (no completed title scored high enough), so nothing could be scored for affinity.';
+    }
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -935,13 +999,7 @@ export function tierList(params: TierListParams, titleLang: TitleLanguage): Tier
 
   // Applied with the board-selecting filters, so `distribution` and `gapSummary`
   // describe the season too — unlike minGap/maxGap, which narrow `items` only.
-  if (params.seasons && params.seasons.length > 0) {
-    const wanted = new Set(params.seasons);
-    rows = rows.filter(a => {
-      const s = a.catalog.startSeason;
-      return s != null && wanted.has(`${s.year}-${s.season}`);
-    });
-  }
+  rows = filterBySeasons(rows, params.seasons);
 
   // Build every entry once; the axis decides which value places it in a row.
   const built = rows.map(a => {

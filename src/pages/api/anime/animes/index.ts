@@ -1,57 +1,12 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { parseUrlList } from '@/lib/url/narrowingParams';
 import { getAnimeForDisplay } from '@/lib/store';
-import { addWarmer } from '@/lib/store/warm';
 import { getTitleLanguage } from '@/lib/config/settings';
 import { applyNarrowingFilters, getStatusFilterKey, getEffectiveScore, sortAnimeRecords } from '@/lib/domain/animeUtils';
-import { buildAffinityIndex, buildAnticipationIndex, type AffinityIndex } from '@/lib/reco/affinity';
-import { getIgnoredIdSet } from '@/lib/reco/ignored';
-import { getFavPeopleIndex } from '@/lib/reco/personFavorites';
-import { hasLeadFavPerson, type FavPeopleIndex } from '@/lib/reco/favPeople';
-import { AnimeRecord, AnticipationMark, SortColumn, SortDirection, AnimeListResponse, AnimeListRow } from '@/models/anime';
-
-/**
- * The « Recommandé » marks, memoized on the row array's IDENTITY — the WeakMap
- * trick `byCredits`, `api/anime/genres` and `getFranchiseIndex` all use. The row
- * array is replaced whenever a slice's mtime moves, so this self-invalidates
- * with the store and never needs a TTL.
- *
- * It has to be computed over the whole catalog rather than over the page: the
- * tier cuts are percentiles of the entire scoreable unseen population, which a
- * 200-row slice cannot see. Measured at ~230 ms for 25.6k records, once per
- * store change; every request after that is a Map lookup.
- */
-const affinityCache = new WeakMap<AnimeRecord[], {
-  affinity: AffinityIndex;
-  anticipation: Map<string, AnticipationMark>;
-  /** The favourites index the marks were scored with. It is NOT derived from
-   *  the row array (favourites are off the join), so it is part of the key:
-   *  starring a person must re-score the marks without waiting for a slice write. */
-  favPeople: FavPeopleIndex;
-}>();
-
-function getMarks(all: AnimeRecord[]) {
-  const favPeople = getFavPeopleIndex();
-  const hit = affinityCache.get(all);
-  if (hit && hit.favPeople === favPeople) return hit;
-  const built = {
-    affinity: buildAffinityIndex(all, { ignoredIds: getIgnoredIdSet(), favPeople }),
-    anticipation: buildAnticipationIndex(all),
-    favPeople,
-  };
-  affinityCache.set(all, built);
-  return built;
-}
-
-/**
- * Rebuilt in the background after every store write (`store/warm.ts`), so the
- * first list load after a sync, a rating or a cast fetch is a Map lookup rather
- * than the full mark build — ~0.4 s locally, several seconds on the NAS. A cast
- * fetch counts: it moves the favourite-people index, which is part of the key.
- */
-addWarmer('listMarks', () => {
-  getMarks(getAnimeForDisplay());
-});
+import { sortByAffinity } from '@/lib/reco/affinity';
+import { getListMarks } from '@/lib/reco/listMarks';
+import { hasLeadFavPerson } from '@/lib/reco/favPeople';
+import { AnimeRecord, SortColumn, SortDirection, AnimeListResponse, AnimeListRow } from '@/models/anime';
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -85,7 +40,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     // Start from full dataset
     const allRecords = getAnimeForDisplay();
     let animeList: AnimeRecord[] = allRecords;
-    const marks = getMarks(allRecords);
+    // Built once per store change, shared with the MCP's `list_anime` — see `reco/listMarks.ts`.
+    const marks = getListMarks(allRecords);
 
     // Pagination settings
     let pageLimit: number | 'all' = 200;
@@ -208,18 +164,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       // Not a `sortAnimeRecords` case: the affinity score is a per-request
       // sibling of the record, not a catalog field, and threading the index
       // into the shared sorter would give every other caller a parameter it has
-      // no value for. Unscored rows sort last whatever the direction, matching
-      // the `numOrNull` rule there.
-      const dir = sortDirection === 'asc' ? 1 : -1;
-      animeList = [...animeList].sort((a, b) => {
-        const av = marks.affinity.scores.get(a.id);
-        const bv = marks.affinity.scores.get(b.id);
-        if (av === undefined || bv === undefined) {
-          if (av === bv) return 0;
-          return av === undefined ? 1 : -1;
-        }
-        return av < bv ? -dir : av > bv ? dir : 0;
-      });
+      // no value for. Shared with the MCP's `list_anime`, so the two order a
+      // season identically.
+      animeList = sortByAffinity(animeList, marks.affinity.scores, sortDirection === 'asc' ? 'asc' : 'desc');
     } else {
       animeList = sortAnimeRecords(animeList, sortColumn, sortDirection, getTitleLanguage());
     }

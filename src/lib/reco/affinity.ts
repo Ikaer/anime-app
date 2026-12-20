@@ -442,6 +442,36 @@ export function buildAffinityIndex(all: AnimeRecord[], options: AffinityOptions 
   };
 }
 
+/**
+ * Rows ordered by their affinity score — the `/` list's `affinity` sort and the
+ * MCP `list_anime` one, so the two cannot order a season differently.
+ *
+ * A row with no score sorts LAST whatever the direction (`sortAnimeRecords`'
+ * `numOrNull` rule): those are titles the mark does not judge — already seen,
+ * no AniList metadata yet, a premature sequel — and an ascending sort that
+ * opened on them would bury the actual answer.
+ *
+ * ⚠️ Returns a COPY. Called with no filter applied, `rows` is the shared row
+ * cache array, and sorting it in place would reorder every other reader's view
+ * of the store (the `jsonStore` shared-reference contract).
+ */
+export function sortByAffinity<T extends { id: string }>(
+  rows: readonly T[],
+  scores: ReadonlyMap<string, number>,
+  direction: 'asc' | 'desc',
+): T[] {
+  const dir = direction === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const av = scores.get(a.id);
+    const bv = scores.get(b.id);
+    if (av === undefined || bv === undefined) {
+      if (av === bv) return 0;
+      return av === undefined ? 1 : -1;
+    }
+    return av < bv ? -dir : av > bv ? dir : 0;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Anticipation — the crowd number that exists BEFORE a title airs
 // ---------------------------------------------------------------------------
