@@ -12,6 +12,7 @@
  * re-supply, exactly like `history/affinity_marks.json`.
  */
 import type { UserAnimeStatus } from '@/models/anime';
+import { isRunOver, type RunFacts } from './airing';
 
 /** The live REPORTERS — what `scrobble()` and its route accept. */
 export type WatchSource = 'plex' | 'extension' | 'app';
@@ -117,9 +118,10 @@ export type ScrobbleDecision =
  *   old episode, logged but not written — overwriting would undo a week of
  *   tracking on one stray click.
  * - **`completed` is not touched** (a rewatch is logged, the status stands).
- * - **The last episode of a FINISHED show completes it.** Of an airing show it
- *   does not: `numEpisodes` may be the planned count while the finale has not
- *   aired, or simply wrong until the run ends.
+ * - **The last episode completes the title once the run is over** (`isRunOver`:
+ *   the catalog says finished, or the schedule shows the last episode out).
+ *   Otherwise it does not: `numEpisodes` may be the planned count while the
+ *   finale has not aired. What this misses, `completionPatch` catches at night.
  * - ⚠️ **`dropped` is never resumed by a report** — `askResume`: the viewing is
  *   logged and the owner answers « Tu l'as repris ? » on `/to-watch`
  *   (`domain/resumePrompts.ts` says why: a reporter cannot tell a resume from the
@@ -147,11 +149,47 @@ export function scrobbleDecision(state: ScrobbleState, episode: number): Scrobbl
   if (state.status === 'completed') return { kind: 'logOnly' };
   if (state.status === 'dropped') return { kind: 'askResume' };
   const progress = state.progress ?? 0;
-  const finishes = !!total && episode >= total && state.airingStatus === 'finished_airing';
+  const finishes = !!total && episode >= total && isRunOver(state);
   if (episode <= progress && !finishes && state.status === 'watching') return { kind: 'logOnly' };
 
   const patch: { status?: UserAnimeStatus; progress: number } = { progress: Math.max(progress, episode) };
   if (finishes) patch.status = 'completed';
   else if (state.status !== 'watching') patch.status = 'watching';
   return { kind: 'write', patch };
+}
+
+export interface CompletionState extends RunFacts {
+  status?: string;
+  progress?: number;
+  /** MAL's own rewatch flag. */
+  rewatching?: boolean;
+}
+
+/**
+ * The nightly catch-up: what completes a title left `watching` with every
+ * episode seen, or null. `scrobbleDecision` decides at the viewing and never
+ * looks again, so a finale reported before anything said the run was over (or a
+ * counter an outside service set back) stays stuck without this.
+ *
+ * - An episode is seen when the progress covers it OR the log has it — the
+ *   strip's own rule: a counter at 11 with episode 12 logged is a finished show.
+ * - ⚠️ **The latest logged viewing must BE the last episode.** A rewatch has the
+ *   whole run in the log from the first time; its latest viewing is episode 3,
+ *   and completing it overnight would undo the owner's restart. No log at all
+ *   leaves the progress alone to say it.
+ * - Only `watching`: `on_hold` and `dropped` are the owner's own words.
+ */
+export function completionPatch(
+  state: CompletionState,
+  events: readonly WatchEvent[]
+): { status: UserAnimeStatus; progress: number } | null {
+  if (state.status !== 'watching' || state.rewatching) return null;
+  const total = state.numEpisodes ?? 0;
+  if (total <= 0 || !isRunOver(state)) return null;
+  const last = events[events.length - 1];
+  if (last && last.episode < total) return null;
+  const progress = state.progress ?? 0;
+  const logged = new Set(events.map(e => e.episode));
+  for (let n = progress + 1; n <= total; n++) if (!logged.has(n)) return null;
+  return { status: 'completed', progress: Math.max(progress, total) };
 }

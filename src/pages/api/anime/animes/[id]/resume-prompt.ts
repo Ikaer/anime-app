@@ -13,7 +13,8 @@ import { getAnimeByCanonicalId, isCanonicalId } from '@/lib/store';
 import { writePersonal } from '@/lib/providers/writers';
 import { clearResumePrompt, getResumePrompts } from '@/lib/user/resumePrompts';
 import { resumePatch, resumeQuestions } from '@/lib/domain/resumePrompts';
-import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle } from '@/lib/domain/animeUtils';
+import { scrobbleStateOf } from '@/lib/user/scrobble';
+import { getPrimaryTitle } from '@/lib/domain/animeUtils';
 import { appendLog } from '@/lib/config/connectionLog';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -28,12 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const record = getAnimeByCanonicalId(id);
   if (!record) return res.status(404).json({ error: 'Anime not found' });
-  const state = {
-    status: getEffectiveStatus(record),
-    progress: getEffectiveProgress(record),
-    airingStatus: record.catalog.airingStatus,
-    numEpisodes: record.catalog.numEpisodes,
-  };
+  const state = scrobbleStateOf(record);
   const question = resumeQuestions(getResumePrompts(), q => (q === id ? state : undefined))[0];
   if (!question) {
     clearResumePrompt(id);

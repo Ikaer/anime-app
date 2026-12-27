@@ -1582,10 +1582,20 @@ sequel stays in `toWatch` rather than appearing twice.
   episode 1 of a title with NOTHING out (`airedState(...).aired === 0`), whatever count
   it announces — ep 1 passes, the catalog may say unaired until the night's sync on
   premiere day; progress never goes
-  down; `completed` is never touched; only a FINISHED show completes on its last
-  episode; ⚠️ `dropped` is never resumed (below); anything else becomes `watching`. ⚠️ A duplicate (same episode within
+  down; `completed` is never touched; the last episode completes a title only once its
+  run is over (`isRunOver`, next bullet); ⚠️ `dropped` is never resumed (below); anything else becomes `watching`. ⚠️ A duplicate (same episode within
   6 h — Plex and the extension can both see one viewing) writes NOTHING on either
   side. Not `/api/anime/watched`, which is quick edit's unrelated watched-list query.
+- ⚠️ **« Terminé » has two halves, and neither is enough alone.** (1) At the viewing,
+  `isRunOver` ([domain/airing.ts](src/lib/domain/airing.ts)), the one test shared by
+  `scrobbleDecision`, « Tout marquer vu » and `resumePatch`: the catalog says finished, OR
+  the schedule shows the last episode out with none still to come. The catalog alone lands
+  with the nightly sync, hours after a finale is watched (live, 2026-12-27: 6 weekly shows
+  stuck at 12/12 `watching`, unnoticed while SIMKL still completed them for us). (2) At night,
+  the cron step `completeWatched` ([user/completeWatched.ts](src/lib/user/completeWatched.ts))
+  completes every `watching` title whose run is over and whose episodes are all under the
+  progress or logged (`completionPatch`), on every provider. ⚠️ The latest logged viewing must
+  be the LAST episode, or a rewatch would be completed overnight on its first run's rows.
 - **The pre-log history was backfilled once from a SIMKL dump** (2026-12-06, after SIMKL
   was disconnected): `node scripts/import-simkl-watch-log.js <dataPath> <anime.json>
   [--dry-run]`, the dump being `tv-show-app/scripts/simkl-dump.mjs`' raw
@@ -1987,7 +1997,7 @@ regroupement collapsing them — the group nudge in tool form.
   exactly what a model would otherwise trust; `edit_box` says to CHECK `rejected`, since an
   unresolvable id comes back there rather than failing the call.
 
-### Scheduled sync (cron-sync) — ten provider steps, none of them a gate
+### Scheduled sync (cron-sync) — provider steps, none of them a gate
 
 [cronSync.ts](src/lib/providers/cronSync.ts) is the one place scheduled work
 is orchestrated, and since F1 it covers every provider, not
@@ -2022,7 +2032,8 @@ genuinely different operations. What is uniform is *enablement* and *reporting*.
   AniList list import, the **AniList push** (`anilistPush`), the AniList season
   crawl (`anilistDiscovery`), the AniList back-catalog crawl
   (`anilistHistorical`, 3 years a tick), the airing schedules (`anilistAiring`,
-  see "Watch queue"), the recommendations refresh, then the
+  see "Watch queue"), the recommendations refresh (after `completeWatched`, the
+  other scheduled WRITE, see "« Terminé » has two halves"), then the
   AniList metadata sync and catalog sweep. `seiyuuFavorites` (one AniList request per favourite seiyuu,
   see "Favourite people") runs just before a tenth, local step,
   `affinityMarks`, sits between the reco refresh and the two sweeps and touches no

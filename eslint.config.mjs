@@ -82,6 +82,7 @@ const WRITE_MODULES = [
   '@/lib/reco/recoCreditStore',
   '@/lib/providers/anilist/airing',
   '@/lib/user/scrobble',
+  '@/lib/user/completeWatched',
   '@/lib/user/streamMappings',
   '@/lib/user/resumePrompts',
 ].flatMap((p) => [p, p.replace(/^@\/lib\//, '**/'), p.replace(/^@\//, '**/')]);

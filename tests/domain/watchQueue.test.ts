@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { airedState, mergeAiringWindow, type AiringStore } from '@/lib/domain/airing';
-import { appendWatchEvent, scrobbleDecision, DUPLICATE_WINDOW_MS } from '@/lib/domain/watchLog';
+import { appendWatchEvent, completionPatch, scrobbleDecision, DUPLICATE_WINDOW_MS } from '@/lib/domain/watchLog';
 import { buildWatchQueue } from '@/lib/domain/watchQueue';
 import { buildRelationIndex } from '@/lib/domain/relations';
 import type { AnimeRecord } from '@/models/anime';
@@ -89,7 +89,7 @@ test('scrobble: progress never goes down, and completed is never touched', () =>
   });
 });
 
-test('scrobble: the last episode completes a FINISHED show only', () => {
+test('scrobble: the last episode completes only a run that is over', () => {
   assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 11, airingStatus: 'finished_airing', numEpisodes: 12 }, 12), {
     kind: 'write', patch: { progress: 12, status: 'completed' },
   });
@@ -97,8 +97,32 @@ test('scrobble: the last episode completes a FINISHED show only', () => {
   assert.deepEqual(scrobbleDecision({ status: 'watching', progress: 11, airingStatus: 'currently_airing', numEpisodes: 12 }, 12), {
     kind: 'write', patch: { progress: 12 },
   });
+  // Finale night: the catalog still says airing, the schedule shows the last episode out.
+  const finale = { status: 'watching', progress: 11, airingStatus: 'currently_airing', numEpisodes: 12, aired: 12 };
+  assert.deepEqual(scrobbleDecision(finale, 12), { kind: 'write', patch: { progress: 12, status: 'completed' } });
+  // Not out yet, or a 13th announced: the count is not the end of the run.
+  assert.deepEqual(scrobbleDecision({ ...finale, aired: 11, nextEpisode: 12 }, 12), { kind: 'write', patch: { progress: 12 } });
+  assert.deepEqual(scrobbleDecision({ ...finale, nextEpisode: 13 }, 12), { kind: 'write', patch: { progress: 12 } });
   // Unstatused → watching.
   assert.deepEqual(scrobbleDecision({}, 1), { kind: 'write', patch: { progress: 1, status: 'watching' } });
+});
+
+test('catch-up: a fully seen run left watching is completed, a rewatch or a gap is not', () => {
+  const ev = (episode: number, day: number) => ({ episode, at: new Date(Date.UTC(2026, 11, day)).toISOString(), source: 'extension' as const });
+  const over = { status: 'watching', airingStatus: 'finished_airing', numEpisodes: 3 };
+  const done = { status: 'completed', progress: 3 };
+  assert.deepEqual(completionPatch({ ...over, progress: 3 }, []), done, 'the counter alone is enough');
+  assert.deepEqual(completionPatch({ ...over, progress: 2 }, [ev(2, 1), ev(3, 8)]), done, 'counter set back, finale logged');
+  assert.equal(completionPatch({ ...over, progress: 2 }, [ev(2, 1)]), null, 'the finale is not seen');
+  assert.equal(completionPatch({ ...over, progress: 1 }, [ev(1, 1), ev(3, 8)]), null, 'episode 2 is missing');
+  // Rewatch: the whole run is in the log, the latest viewing is an early episode.
+  assert.equal(completionPatch({ ...over, progress: 3 }, [ev(1, 1), ev(2, 2), ev(3, 3), ev(1, 20)]), null);
+  assert.equal(completionPatch({ ...over, progress: 3, rewatching: true }, []), null);
+  // Still airing with nothing to say the count is real; and the owner's own words stand.
+  assert.equal(completionPatch({ ...over, airingStatus: 'currently_airing', progress: 3 }, []), null);
+  assert.equal(completionPatch({ status: 'watching', airingStatus: 'finished_airing', progress: 3 }, []), null, 'unknown count');
+  assert.equal(completionPatch({ ...over, status: 'on_hold', progress: 3 }, []), null);
+  assert.equal(completionPatch({ ...over, status: 'dropped', progress: 3 }, []), null);
 });
 
 test('log: the same episode reported twice within the window is one viewing; days apart is a rewatch', () => {

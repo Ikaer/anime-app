@@ -45,7 +45,8 @@ export interface ScrobbleResult {
   body: Record<string, unknown>;
 }
 
-function stateOf(record: AnimeRecord, now: number): ScrobbleState {
+/** What a viewing is judged against: the effective state, the catalog and the schedule. */
+export function scrobbleStateOf(record: AnimeRecord, now = Date.now()): ScrobbleState {
   const { aired, next } = airedState(record.catalog, getAiringStore()[record.id]?.episodes, Math.floor(now / 1000));
   return {
     nextEpisode: next?.episode,
@@ -58,7 +59,7 @@ function stateOf(record: AnimeRecord, now: number): ScrobbleState {
 }
 
 function decide(record: AnimeRecord, episode: number, now: number): ScrobbleDecision {
-  return scrobbleDecision(stateOf(record, now), episode);
+  return scrobbleDecision(scrobbleStateOf(record, now), episode);
 }
 
 /**
@@ -87,7 +88,7 @@ export async function scrobble(
   if (!record) return { status: 404, body: { error: 'Anime not found' } };
 
   const { episode, at, source } = event;
-  const state = stateOf(record, now);
+  const state = scrobbleStateOf(record, now);
   const decision = scrobbleDecision(state, episode);
   const title = getPrimaryTitle(record);
   const detail = { id: canonicalId, title, episode, source, at };

@@ -20,6 +20,7 @@
  * `dropped`, the safe default, and the viewing itself is in the episode log.
  */
 import type { UserAnimeStatus } from '@/models/anime';
+import { isRunOver, type RunFacts } from './airing';
 import type { WatchSource } from './watchLog';
 
 export interface ResumePrompt {
@@ -53,19 +54,17 @@ export function addResumePrompt(
   };
 }
 
-export interface ResumeState {
+export interface ResumeState extends RunFacts {
   status?: string;
   progress?: number;
-  airingStatus?: string;
-  numEpisodes?: number;
 }
 
 /**
  * What the owner's answer writes. The answer decides the STATUS only; the
  * progress follows the highest episode seen either way (it never goes down).
  *
- * - « Oui » → `watching`, or `completed` when the last episode of a FINISHED
- *   show is among them (`scrobbleDecision`'s rule).
+ * - « Oui » → `watching`, or `completed` when the last episode of a run
+ *   that is over is among them (`scrobbleDecision`'s rule).
  * - « Non » → the status stays `dropped`; the progress moves up if the viewing
  *   went past it, otherwise nothing is written at all (`null`).
  */
@@ -79,7 +78,7 @@ export function resumePatch(
   const nextProgress = Math.max(progress, highest);
   if (!resumed) return nextProgress > progress ? { progress: nextProgress } : null;
   const total = state.numEpisodes && state.numEpisodes > 0 ? state.numEpisodes : undefined;
-  const finishes = !!total && highest >= total && state.airingStatus === 'finished_airing';
+  const finishes = !!total && highest >= total && isRunOver(state);
   return { progress: nextProgress, status: finishes ? 'completed' : 'watching' };
 }
 

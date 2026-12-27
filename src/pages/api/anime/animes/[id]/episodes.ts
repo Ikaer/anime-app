@@ -77,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.all === true) {
       const when = b.when ?? 'undated';
       if (!isMarkAllWhen(when)) return res.status(400).json({ error: 'when must be airDate or undated' });
-      const patch = markAllDecision(personal, { aired: state.aired, airingStatus: facts.airingStatus });
+      const patch = markAllDecision(personal, { ...facts, aired: state.aired, nextEpisode: state.next?.episode });
       if (!patch) return res.status(422).json({ error: 'No aired episode is known' });
       const plan = when === 'airDate'
         ? planMarkAll(

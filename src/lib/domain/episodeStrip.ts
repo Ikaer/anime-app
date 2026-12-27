@@ -24,7 +24,7 @@
  *   on the days the episodes came out — never "now".
  */
 import type { UserAnimeStatus } from '@/models/anime';
-import type { AiringEpisode } from './airing';
+import { isRunOver, type AiringEpisode, type RunFacts } from './airing';
 import type { WatchEvent, WatchLog } from './watchLog';
 
 export interface StripInput {
@@ -92,16 +92,16 @@ export function unmarkDecision(state: { status?: string; progress?: number }, ep
 }
 
 /**
- * « Tout marquer »: the progress up to what has aired. Completes only a
- * FINISHED show (`scrobbleDecision`'s rule — an airing show's count may be the
- * planned one). `null` when nothing is known to have aired.
+ * « Tout marquer »: the progress up to what has aired. Completes only a run that
+ * is over (`isRunOver`, `scrobbleDecision`'s rule — an airing show's count may be
+ * the planned one). `null` when nothing is known to have aired.
  */
 export function markAllDecision(
   state: { status?: string; progress?: number },
-  facts: { aired: number | null; airingStatus?: string }
+  facts: RunFacts & { aired: number | null }
 ): ProgressPatch | null {
   if (!facts.aired) return null;
-  const finished = facts.airingStatus === 'finished_airing';
+  const finished = isRunOver(facts);
   const progress = Math.max(state.progress ?? 0, facts.aired);
   if (finished) return { progress, status: 'completed' };
   return { progress, ...(state.status !== 'watching' ? { status: 'watching' } : {}) };

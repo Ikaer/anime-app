@@ -19,9 +19,10 @@
  * each returns a `CronStepOutcome`. Every block is isolated and non-fatal: one
  * provider failing must not cost the others their tick.
  *
- * **All but one step READS.** `anilistPush` is the exception, and the only place
- * this app writes to a provider outside a user-initiated edit — see its comment
- * for why a scheduled write earns its place.
+ * **All but two steps READ.** `anilistPush` and `completeWatched` are the
+ * exceptions, the only places this app writes to a provider outside a
+ * user-initiated edit — see their comments for why a scheduled write earns its
+ * place.
  *
  * **No provider gates the run.** Do not put an auth check in front of
  * `runCronSync`: a MAL-token gate costs a SIMKL-only, AniList-only or keyless
@@ -50,6 +51,7 @@ import { captureAffinityMarks } from '@/lib/reco/markHistoryStore';
 import { getPersonFavorites } from '@/lib/reco/personFavorites';
 import { topUpSeiyuuFilmography } from '@/lib/providers/anilist/seiyuu';
 import { refreshAiringSchedules } from '@/lib/providers/anilist/airing';
+import { completeWatchedTitles } from '@/lib/user/completeWatched';
 import { appendLog } from '@/lib/config/connectionLog';
 import { recordCronRun } from '@/lib/providers/cronHealth';
 
@@ -74,6 +76,7 @@ export type CronStepName =
   | 'anilistDiscovery'
   | 'anilistHistorical'
   | 'anilistAiring'
+  | 'completeWatched'
   | 'anilistCatalog'
   | 'anilistCatalogFields'
   | 'recommendations'
@@ -458,6 +461,21 @@ async function refreshRecommendations(accessToken: string | null): Promise<CronS
 }
 
 /**
+ * Complete what the owner finished watching but is still `watching` — see
+ * `user/completeWatched.ts`. A write nobody clicked, and it earns it: the owner
+ * DID watch the last episode, only the catalog did not know yet that it was the
+ * last. No gate: with no account connected the local slice is the target.
+ */
+async function completeWatched(): Promise<CronStepOutcome> {
+  const { completed, failed } = await completeWatchedTitles();
+  return {
+    ok: failed === 0,
+    ...(failed ? { reason: `${failed} title(s) refused by a provider` } : {}),
+    detail: { completed, failed },
+  };
+}
+
+/**
  * Snapshot the « Recommandé » mark per title — before air, and at J+21 — into
  * `history/affinity_marks.json` (see `reco/markHistory.ts`). Local and cheap
  * (one affinity index, ~0.5 s). Placed after every data pull, so the snapshot
@@ -552,6 +570,11 @@ export async function runCronSync(trigger: CronTrigger): Promise<CronSyncResult>
     // After the personal pulls (its scope is the effective status) and the
     // discovery crawl (which lands the AniList ids it queries by).
     steps.anilistAiring = await step('anilist-airing', syncAnilistAiring);
+    // After the airing refresh (it reads the schedule) and the personal pulls (it
+    // judges tonight's statuses); before the reco refresh, whose seeds are
+    // `completed` titles. MAL's big-sync may still be running and land a status it
+    // read before this write: the title is then simply due again tomorrow.
+    steps.completeWatched = await step('complete-watched', completeWatched);
 
     // MAL is optional here (B4): with no valid token the refresh skips its two MAL
     // sources and runs on the anonymous AniList crowd source alone.

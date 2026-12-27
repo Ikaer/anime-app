@@ -136,3 +136,29 @@ export function airedState(
     ...(next ? { next } : {}),
   };
 }
+
+export interface RunFacts extends AiringCatalogFacts {
+  /** `airedState`'s count. */
+  aired?: number | null;
+  /** The first episode still to air (`airedState`'s `next`). */
+  nextEpisode?: number;
+}
+
+/**
+ * Is the last episode out? The ONE test for « watching the last episode
+ * completes the title ».
+ *
+ * ⚠️ The catalog's `finished_airing` alone is not enough: it lands with the
+ * nightly sync, and a finale is usually watched hours after it airs — every
+ * weekly show then stopped at 12/12, still `watching` (2026-12, 6 titles). The
+ * schedule says it the same evening.
+ *
+ * ⚠️ It must be the schedule and not the count alone: an airing show's
+ * `numEpisodes` may be the planned one. A slot still to come vetoes it — the
+ * run goes on past that count.
+ */
+export function isRunOver(facts: RunFacts): boolean {
+  if (facts.airingStatus === 'finished_airing') return true;
+  const total = facts.numEpisodes ?? 0;
+  return total > 0 && (facts.aired ?? 0) >= total && facts.nextEpisode === undefined;
+}
