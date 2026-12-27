@@ -120,7 +120,7 @@ export async function scrobble(
     return { status: 200, body: { logged: true, personal: null } };
   }
 
-  const { outcomes } = await writePersonal(canonicalId, patch);
+  const { outcomes } = await writePersonal(canonicalId, patch, { loggedByCaller: true });
   const failed = Object.entries(outcomes).filter(([, o]) => o && !o.ok).map(([p]) => p);
   appendLog(
     'scrobble',

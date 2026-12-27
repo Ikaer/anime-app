@@ -41,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const patch = resumePatch(state, question.episodes, resumed);
-  const outcomes = patch ? (await writePersonal(id, patch)).outcomes : null;
+  const outcomes = patch ? (await writePersonal(id, patch, { loggedByCaller: true })).outcomes : null;
   clearResumePrompt(id);
   appendLog('scrobble', 'info',
     `Resume question — ${getPrimaryTitle(record)}: ${resumed ? 'resumed' : 'still dropped'}`,

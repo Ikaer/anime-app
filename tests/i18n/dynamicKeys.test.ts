@@ -36,6 +36,7 @@ import { GENRE_AXES } from '@/lib/domain/genreAxis';
 import { STAFF_ROLE_TIERS } from '@/lib/domain/staffRole';
 import { TITLE_LANGUAGES } from '@/lib/url/viewDefaults';
 import { STATS_DIMENSIONS } from '@/lib/domain/stats';
+import { LOG_CATEGORIES } from '@/lib/domain/logChannels';
 import { CRON_FRESHNESS_LEVELS, type CronRejectionReason } from '@/lib/domain/cronFreshness';
 import { RATING_INTENTS } from '@/models/anime';
 import type { UserAnimeStatus, SeasonName } from '@/models/anime';
@@ -169,6 +170,7 @@ family('tier.vs.*', TIER_VERSUS, v => `tier.vs.${v}`);
  * explaining an outage — the one moment it has to be legible.
  */
 family('cronFreshness.level.*', CRON_FRESHNESS_LEVELS, l => `cronFreshness.level.${l}`);
+family('connLog.category.*', LOG_CATEGORIES, c => `connLog.category.${c}`);
 family('cronFreshness.reason.*', CRON_REJECTION_REASONS, r => `cronFreshness.reason.${r}`);
 
 /** Ten rows, 10 → 1, each carrying MAL's own word for that score. */

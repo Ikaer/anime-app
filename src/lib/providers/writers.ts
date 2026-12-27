@@ -43,6 +43,9 @@ import { pushSimklRating, pushSimklStatus, removeSimklEntry } from '@/lib/provid
 import { pushAnilistEntry, deleteAnilistEntry } from '@/lib/providers/anilist/write';
 import { isPersonalWriterEnabled, isPushOnlyProvider } from '@/lib/providers/registry';
 import { clearResumePrompt } from '@/lib/user/resumePrompts';
+import { appendLog } from '@/lib/config/connectionLog';
+import { describeListChange } from '@/lib/domain/logChannels';
+import { getPrimaryTitle } from '@/lib/domain/animeUtils';
 import {
   PROVIDER_CAPABILITIES,
   supportsDimension,
@@ -370,9 +373,57 @@ function narrowPatch(id: ProvenanceSource, patch: PersonalPatch): {
 export async function writePersonal(
   canonicalId: string,
   patch: PersonalPatch,
-  options?: { only?: ProvenanceSource }
+  options?: WritePersonalOptions
 ): Promise<WritePersonalResult> {
   const record = getAnimeByCanonicalId(canonicalId);
+  // Described before any write: the record's state is about to be the new one.
+  const change = record ? describeEdit(record, patch) : null;
+  const result = await fanOut(canonicalId, patch, record, options);
+  if (record && result.found && !options?.loggedByCaller) {
+    logEdit(record, patch, change, result.outcomes, options?.only);
+  }
+  return result;
+}
+
+export interface WritePersonalOptions {
+  /** Restrict the write to this one provider. */
+  only?: ProvenanceSource;
+  /**
+   * The caller writes its own log line for this edit (a scrobble, an untick).
+   * Logging is the default, so a new write path cannot be silent by omission.
+   */
+  loggedByCaller?: boolean;
+}
+
+function describeEdit(record: AnimeRecord, patch: PersonalPatch): string {
+  if (patch.status === null) return `removed from the list (was ${record.personal.status ?? 'without status'})`;
+  return describeListChange(record.personal, patch) ?? 'saved again, no change';
+}
+
+/** The owner's edit, by title, in the `edit` channel. */
+function logEdit(
+  record: AnimeRecord,
+  patch: PersonalPatch,
+  change: string | null,
+  outcomes: WritePersonalResult['outcomes'],
+  only?: ProvenanceSource
+): void {
+  const failed = Object.entries(outcomes).filter(([, o]) => o && !o.ok).map(([p]) => p);
+  const title = getPrimaryTitle(record);
+  appendLog(
+    'edit',
+    failed.length ? 'error' : 'success',
+    `${title}: ${change}${only ? ` (on ${only} only)` : ''}${failed.length ? ` (failed on ${failed.join(', ')})` : ''}`,
+    { id: record.id, title: record.catalog.title, patch, outcomes }
+  );
+}
+
+async function fanOut(
+  canonicalId: string,
+  patch: PersonalPatch,
+  record: AnimeRecord | undefined,
+  options?: WritePersonalOptions
+): Promise<WritePersonalResult> {
   // Writer enablement, not read enablement: a push-only SIMKL is out of every
   // read but still receives every edit.
   let active = REGISTRY.filter(w => isPersonalWriterEnabled(w.id));

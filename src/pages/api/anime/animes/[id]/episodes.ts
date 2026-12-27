@@ -70,8 +70,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!Number.isInteger(n) || n < 1) return res.status(400).json({ error: 'Invalid episode' });
       const removed = removeWatchEvents(id, n);
       const patch = unmarkDecision(personal, n);
-      const outcomes = patch ? (await writePersonal(id, patch)).outcomes : null;
-      appendLog('scrobble', 'info', `Unticked — ${id} ep ${n}`, { id, episode: n, removed, patch });
+      const outcomes = patch ? (await writePersonal(id, patch, { loggedByCaller: true })).outcomes : null;
+      appendLog('scrobble', 'info', `Unticked — ${getPrimaryTitle(record)} ep ${n}`, { id, episode: n, removed, patch });
       return res.json({ removed, personal: patch, outcomes });
     }
     if (b.all === true) {
@@ -90,7 +90,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       // Rows first, then the personal state — `scrobble()`'s order.
       const dated = plan.events.length ? recordWatchEvents(id, plan.events) : 0;
-      const { outcomes } = await writePersonal(id, patch);
+      const { outcomes } = await writePersonal(id, patch, { loggedByCaller: when === 'airDate' });
       if (when === 'airDate') {
         const first = plan.events[0], last = plan.events[plan.events.length - 1];
         appendLog('scrobble', 'success',
@@ -102,8 +102,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.none === true) {
       const removed = removeWatchEvents(id);
       const patch = { progress: 0, ...(personal.status === 'completed' ? { status: 'watching' as const } : {}) };
-      const { outcomes } = await writePersonal(id, patch);
-      appendLog('scrobble', 'info', `Unticked every episode — ${id}`, { id, removed });
+      const { outcomes } = await writePersonal(id, patch, { loggedByCaller: true });
+      appendLog('scrobble', 'info', `Unticked every episode — ${getPrimaryTitle(record)}`, { id, removed });
       return res.json({ removed, personal: patch, outcomes });
     }
     return res.status(400).json({ error: 'Expected mark, unmark, all or none' });

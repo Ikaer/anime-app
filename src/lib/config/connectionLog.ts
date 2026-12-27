@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { resolveLogsPath } from '@/lib/store/bootstrap';
 import { dataFile, ensureDataDirectory } from '@/lib/store/jsonStore';
+import { trimLog, type LogSource } from '@/lib/domain/logChannels';
 
 /**
  * The connection log is **app data, not diagnostics**:
@@ -21,33 +22,7 @@ const LOG_FILE = dataFile('logs/connection_log.json');
  */
 const LEGACY_LOG_FILE = path.join(resolveLogsPath(), 'connection_log.json');
 
-const MAX_ENTRIES = 500;
 const DEFAULT_PAGE_SIZE = 200;
-
-/**
- * Log channels, one per sync/auth flow. Source-specific channels carry their
- * source's prefix; `cron-sync` and `refresh` have none because they genuinely
- * span every source.
- */
-export type LogSource =
-  | 'mal-auth'
-  | 'mal-sync'
-  | 'mal-big-sync'
-  | 'mal-historical-crawl'
-  | 'simkl-auth'
-  | 'simkl-sync'
-  | 'anilist-auth'
-  | 'anilist-meta-sync'
-  | 'anilist-catalog-crawl'
-  | 'anilist-catalog-sweep'
-  | 'anilist-cast'
-  | 'anilist-cast-sweep'
-  | 'anilist-personal-import'
-  | 'anilist-personal-push'
-  | 'anilist-rating'
-  | 'cron-sync'
-  | 'refresh'
-  | 'scrobble';
 
 export type LogLevel = 'info' | 'success' | 'error';
 
@@ -85,7 +60,7 @@ function readStore(): LogStore {
 
 function writeStore(store: LogStore): void {
   ensureDataDirectory(LOG_FILE);
-  fs.writeFileSync(LOG_FILE, JSON.stringify(store, null, 2), 'utf-8');
+  fs.writeFileSync(LOG_FILE, JSON.stringify(store), 'utf-8');
 }
 
 /** Best-effort append: never throws, so it can never break a sync/auth flow. */
@@ -100,9 +75,7 @@ export function appendLog(
     const id = store.counter + 1;
     store.counter = id;
     store.entries.push({ id, timestamp: Date.now(), source, level, message, detail });
-    if (store.entries.length > MAX_ENTRIES) {
-      store.entries = store.entries.slice(-MAX_ENTRIES);
-    }
+    store.entries = trimLog(store.entries);
     writeStore(store);
   } catch (error) {
     console.error('Error appending to connection log:', error);

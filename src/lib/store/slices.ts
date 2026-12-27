@@ -24,6 +24,8 @@ import { buildCrosswalkIndexes, getRegistry, resolveByMalId, resolveCanonicalIds
 import { invalidateRecordCache } from '@/lib/store/recordCache';
 import { createIdSetStore } from '@/lib/store/idSet';
 import { getSeasonInfos } from '@/lib/domain/animeUtils';
+import { appendLog } from '@/lib/config/connectionLog';
+import { describeListChange } from '@/lib/domain/logChannels';
 
 // Role folders, not filename prefixes. The same basename under catalog/ and
 // personal/ is the point: `catalog/mal.json` is the MAL catalog slice,
@@ -131,6 +133,36 @@ export function saveAnime(animeData: Record<string, MALAnime>): void {
   invalidateRecordCache();
 }
 
+/** Past this, a batch is a first import or a long-overdue one: one line for all. */
+const MAX_LOGGED_LIST_CHANGES = 30;
+
+/**
+ * Log what MAL is about to change in the local list. Every in-app edit writes
+ * the local slice first, so a difference here means something ELSE wrote to MAL
+ * (its site, SIMKL's own MAL sync) or a write of ours never reached it: the
+ * silent revert the owner otherwise only notices as a wrong status. Call it
+ * BEFORE the slice is written.
+ */
+function logMalListChanges(
+  catalog: Record<string, MALAnime>,
+  incoming: [string, MALListStatus | undefined][]
+): void {
+  const personal = getAllMalPersonal();
+  const stateOf = (e?: MALPersonalEntry | MALListStatus) =>
+    ({ status: e?.status ?? null, score: e?.score ?? null, progress: e?.num_episodes_watched ?? null });
+  const lines = incoming.flatMap(([id, next]) => {
+    const change = describeListChange(stateOf(personal[id]), stateOf(next));
+    return change ? [{ id, title: catalog[id]?.title, change, malUpdatedAt: next?.updated_at }] : [];
+  });
+  if (lines.length > MAX_LOGGED_LIST_CHANGES) {
+    appendLog('mal-external', 'info', `${lines.length} list entries changed on MAL`, { titles: lines.slice(0, 10).map(l => l.title) });
+    return;
+  }
+  for (const { change, ...detail } of lines) {
+    appendLog('mal-external', 'info', `Changed on MAL — ${detail.title}: ${change}`, detail);
+  }
+}
+
 /**
  * Ingest incoming MAL API records, **splitting on ingest**. MAL ships the
  * viewer's `my_list_status` inline on every fetch; the catalog file must stay
@@ -157,6 +189,10 @@ export function upsertAnime(newAnime: MALAnime[]): void {
     else personalClears.push(ids[i]);
   });
 
+  logMalListChanges(existingAnime, [
+    ...Object.entries(personalUpserts),
+    ...personalClears.map((id): [string, undefined] => [id, undefined]),
+  ]);
   saveAnime(existingAnime);
   upsertMalPersonal(personalUpserts); // no-op on empty
   removeMalPersonal(personalClears);  // no-op unless an entry actually existed
@@ -681,6 +717,11 @@ export function updatePersonalStatusBatch(
   const catalog = getAllAnime();
   const personal = getAllMalPersonal();
   let anyChange = false;
+
+  logMalListChanges(catalog, updates.flatMap(({ animeId, listStatus }): [string, MALListStatus][] => {
+    const id = resolveByMalId(animeId);
+    return id && catalog[id] ? [[id, listStatus]] : [];
+  }));
 
   for (const update of updates) {
     try {
