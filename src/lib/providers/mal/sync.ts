@@ -116,6 +116,7 @@ export async function performHistoricalCrawl(
       return { success: true, alreadyRunning: false, syncedCount: 0, processedSeasons: 0, stats: getHistoricalCrawlStats() };
     }
 
+    const readSince = Date.now();
     const allAnime: MALAnime[] = [];
     const syncedKeys: string[] = [];
     let consecutiveEmpty = 0;
@@ -140,7 +141,7 @@ export async function performHistoricalCrawl(
     }
 
     if (allAnime.length > 0) {
-      upsertAnime(allAnime);
+      upsertAnime(allAnime, readSince);
     }
     markSeasonsSynced(syncedKeys);
 
@@ -257,6 +258,7 @@ export async function performBigSync(
       currentSeason: 0,
     });
 
+    const readSince = Date.now();
     const allAnime: MALAnime[] = [];
     let processedSeasons = 0;
 
@@ -337,7 +339,7 @@ export async function performBigSync(
 
     // Upsert all anime data
     if (allAnime.length > 0) {
-      upsertAnime(allAnime);
+      upsertAnime(allAnime, readSince);
     }
 
     progressCallback?.({

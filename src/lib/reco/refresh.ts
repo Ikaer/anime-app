@@ -361,17 +361,18 @@ export async function performRecommendationsRefresh(
     const missingAnilistIds = [...new Set(missing.map(e => e.anilistId).filter((id): id is number => id !== undefined))];
 
     if (accessToken) {
+      const readSince = Date.now();
       const hydrated: MALAnime[] = [];
       for (let i = 0; i < missingMalIds.length; i++) {
         const detail = await fetchAnimeDetail(missingMalIds[i], accessToken);
         if (detail) hydrated.push(detail);
         if (hydrated.length > 0 && hydrated.length % 25 === 0) {
-          upsertAnime(hydrated.splice(0)); // flush in batches
+          upsertAnime(hydrated.splice(0), readSince); // flush in batches
           report({ type: 'hydrate', hydrated: i + 1, message: `Hydrated ${i + 1}/${missingMalIds.length}` });
         }
         await delay(TUNING.FETCH_DELAY_MS);
       }
-      if (hydrated.length > 0) upsertAnime(hydrated);
+      if (hydrated.length > 0) upsertAnime(hydrated, readSince);
       // The AniList-only remainder, batched 50 per request.
       if (missingAnilistOnlyIds.length > 0) {
         await fetchAnilistCatalog(missingAnilistOnlyIds, (done, total) =>

@@ -1596,6 +1596,11 @@ sequel stays in `toWatch` rather than appearing twice.
   completes every `watching` title whose run is over and whose episodes are all under the
   progress or logged (`completionPatch`), on every provider. ⚠️ The latest logged viewing must
   be the LAST episode, or a rewatch would be completed overnight on its first run's rows.
+- ⚠️ **A MAL ingest never overwrites an entry edited since its first read** (`readSince`, a
+  required argument of `upsertAnime`; [domain/malIngest.ts](src/lib/domain/malIngest.ts)).
+  Big-sync reads the current season in its first seconds and saves ~15 min later, so it undid
+  every edit made in between: 5 of the 9 titles `completeWatched` first completed
+  (2026-12-28), logged as `mal-external` though nothing outside had written.
 - **The pre-log history was backfilled once from a SIMKL dump** (2026-12-06, after SIMKL
   was disconnected): `node scripts/import-simkl-watch-log.js <dataPath> <anime.json>
   [--dry-run]`, the dump being `tv-show-app/scripts/simkl-dump.mjs`' raw

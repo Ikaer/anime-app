@@ -33,17 +33,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       nextSeason: next,
     });
 
+    const readSince = Date.now();
     const allAnime: MALAnime[] = [];
     for (const { year, season } of [current, previous, next]) {
       allAnime.push(...await fetchSeasonalAnime(token.access_token, year, season));
     }
 
-    upsertAnime(allAnime);
+    upsertAnime(allAnime, readSince);
     appendLog('mal-sync', 'info', `Synced ${allAnime.length} seasonal anime`, { syncedCount: allAnime.length });
 
     // Personal status sync — updates existing records only, never inserts.
+    const listReadSince = Date.now();
     const personalAnimeList = await fetchUserAnimelist(token.access_token, user.name);
-    const personalSyncStats = updatePersonalStatusBatch(personalAnimeList);
+    const personalSyncStats = updatePersonalStatusBatch(personalAnimeList, listReadSince);
 
     appendLog('mal-sync', 'success', 'Sync completed', {
       seasonalSyncedCount: allAnime.length,

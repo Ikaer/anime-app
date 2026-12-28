@@ -572,8 +572,8 @@ export async function runCronSync(trigger: CronTrigger): Promise<CronSyncResult>
     steps.anilistAiring = await step('anilist-airing', syncAnilistAiring);
     // After the airing refresh (it reads the schedule) and the personal pulls (it
     // judges tonight's statuses); before the reco refresh, whose seeds are
-    // `completed` titles. MAL's big-sync may still be running and land a status it
-    // read before this write: the title is then simply due again tomorrow.
+    // `completed` titles. MAL's big-sync is usually still running, with a status it
+    // read before this write: `upsertAnime`'s `readSince` keeps ours.
     steps.completeWatched = await step('complete-watched', completeWatched);
 
     // MAL is optional here (B4): with no valid token the refresh skips its two MAL

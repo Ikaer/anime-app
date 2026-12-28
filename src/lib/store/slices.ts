@@ -26,6 +26,7 @@ import { createIdSetStore } from '@/lib/store/idSet';
 import { getSeasonInfos } from '@/lib/domain/animeUtils';
 import { appendLog } from '@/lib/config/connectionLog';
 import { describeListChange } from '@/lib/domain/logChannels';
+import { editedSince } from '@/lib/domain/malIngest';
 
 // Role folders, not filename prefixes. The same basename under catalog/ and
 // personal/ is the point: `catalog/mal.json` is the MAL catalog slice,
@@ -174,17 +175,24 @@ function logMalListChanges(
  * clears any existing entry (a title removed from the MAL list stops being
  * statused). Every caller is an authenticated MAL fetch that carries the
  * viewer's status inline, so this never wipes a still-listed title.
+ *
+ * ⚠️ `readSince` (unix ms) is when the batch's FIRST request went out: an entry
+ * edited since is newer than what was read, and is kept (`domain/malIngest.ts`).
+ * A title REMOVED from the list meanwhile leaves no date to compare, so it comes
+ * back until the next sync.
  */
-export function upsertAnime(newAnime: MALAnime[]): void {
+export function upsertAnime(newAnime: MALAnime[], readSince: number): void {
   if (newAnime.length === 0) return;
   const existingAnime = getAllAnime();
   const ids = resolveCanonicalIds(newAnime.map(a => ({ mal: a.id }))).ids;
 
+  const personal = getAllMalPersonal();
   const personalUpserts: Record<string, MALPersonalEntry> = {};
   const personalClears: string[] = [];
   newAnime.forEach((anime, i) => {
     const { my_list_status, ...catalog } = anime;
     existingAnime[ids[i]] = catalog as MALAnime;
+    if (editedSince(personal[ids[i]], readSince)) return;
     if (my_list_status?.status) personalUpserts[ids[i]] = my_list_status;
     else personalClears.push(ids[i]);
   });
@@ -699,10 +707,12 @@ interface BatchUpdateStats {
 
 /**
  * Apply personal status updates to multiple anime.
- * Only updates existing anime, never inserts new ones.
+ * Only updates existing anime, never inserts new ones. `readSince`: as in
+ * `upsertAnime`, an entry edited since the read is kept (counted as skipped).
  */
 export function updatePersonalStatusBatch(
-  updates: Array<{ animeId: number; listStatus: MALListStatus }>
+  updates: Array<{ animeId: number; listStatus: MALListStatus }>,
+  readSince: number
 ): BatchUpdateStats {
   const stats: BatchUpdateStats = {
     totalProcessed: 0,
@@ -718,12 +728,19 @@ export function updatePersonalStatusBatch(
   const personal = getAllMalPersonal();
   let anyChange = false;
 
+  const isKept = (id: string | undefined) => !!id && editedSince(personal[id], readSince);
+
   logMalListChanges(catalog, updates.flatMap(({ animeId, listStatus }): [string, MALListStatus][] => {
     const id = resolveByMalId(animeId);
-    return id && catalog[id] ? [[id, listStatus]] : [];
+    return id && catalog[id] && !isKept(id) ? [[id, listStatus]] : [];
   }));
 
   for (const update of updates) {
+    if (isKept(resolveByMalId(update.animeId))) {
+      stats.totalProcessed++;
+      stats.skipped++;
+      continue;
+    }
     try {
       const result = updatePersonalStatus(update.animeId, update.listStatus, catalog, personal);
       stats.totalProcessed++;

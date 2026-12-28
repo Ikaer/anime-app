@@ -4,9 +4,8 @@
  * and fully seen, through `writePersonal` like any edit, so MAL / AniList /
  * SIMKL / local follow.
  *
- * Self-healing: a title whose write is lost (a remote refused it, or MAL's
- * list, read before it, landed after) is still `watching` tomorrow and is tried
- * again.
+ * Self-healing: a title whose MAL write is refused goes back to `watching` with
+ * the next MAL sync, and is tried again.
  *
  * Server-only.
  */

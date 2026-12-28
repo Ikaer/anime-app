@@ -52,13 +52,14 @@ async function refreshMal(
     return { ok: false, error: 'Not authenticated with MAL' };
   }
 
+  const readSince = Date.now();
   const fetched = await fetchAnimeById(token.access_token, malId);
   if (!fetched) return { ok: false, error: 'MAL returned no anime' };
 
   // Merge over the existing record so any field MAL didn't return survives.
   // upsertAnime re-resolves `fetched.id` to the same canonical key on write.
   const existing = getAllAnime()[canonicalId];
-  upsertAnime([{ ...existing, ...fetched }]);
+  upsertAnime([{ ...existing, ...fetched }], readSince);
   return { ok: true };
 }
 
