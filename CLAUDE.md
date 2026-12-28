@@ -198,6 +198,11 @@ Ranking + fetch logic live in `src/lib/reco/`, split along the engine's own seam
 
 - **`popularity` was a ratio, not a normalization** — `log10(users)/log10(maxUsers)`, with no minimum subtracted. Since a candidate pool is made of titles the crowd already recommends, its members sit within about one order of magnitude of each other, so the value never left `[0.488, 1.0]` (IQR 0.107) and the -0.15 weight acted as a near-constant offset. `popularityScale(min, max)` in `scoring.ts` is the shared fix, used by `feed.ts` and `anchored.ts`.
 - **`suggestions` threw away MAL's ordering** — the source scored a flat `1` for all 100 suggestions while `data.suggestions[].rank` sat unused in the cache. Now discounted `1/log2(1+rank)`. Measured: `recall@50` 20.5% → 22.7%, MRR 0.0523 → 0.0542 — but see the ⚠️ above: the harness never sees a suggestion on a held-out title, so shrinking the source helps there mechanically.
+  ⚠️ **The source ships at 0 since 2026-12-28, in the « Sûr » preset too.** MAL's list is close to a
+  fresh draw every night (11 of the 57 suggestions in the feed were in the previous night's list;
+  Kanon went from rank 63 to 1), and rank 1 gets the full weight: at 0.35 that alone put Kanon #1
+  instead of #38. Argued from that instability, not from the harness, which cannot grade it. The
+  slider stays, and suggested titles still enter the candidate pool.
 - **`seedGapBonus`** re-weights a seed by how far the owner out-scored the community on it (a 10 on a MAL-7.4 title says more than a 10 on a MAL-8.4 one). ⚠️ **Bounded and multiplicative on purpose** — the raw `score − mean` the audit proposed is negative for a large share of seeds (they skew toward titles the crowd also rates 8+, and this owner's mean gap is −0.57), which would silently drop half the seed set and make the rest subtract their own backers. `TUNING.SEED_GAP_BONUS = 0` disables it; the measured effect is small (MRR +0.001 at three cutoffs, `recall@250` slightly down).
 
 ⚠️ **Two changes from that audit were built, measured WORSE, and reverted. Do not re-add them without re-running the harness.**

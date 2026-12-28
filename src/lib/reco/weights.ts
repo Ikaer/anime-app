@@ -32,7 +32,11 @@ import type { MetaField } from '@/lib/reco/scoring';
 export const DEFAULT_WEIGHTS: SourceWeights = {
   crowd: 1.0,
   anilistCrowd: 0.7,
-  suggestions: 0.35,
+  // Off: MAL's list is close to a fresh draw every night (2026-12-28: 11 of the
+  // 57 suggestions in the feed were in the previous night's list), and its #1
+  // gets the full weight. At 0.35 that alone put Kanon first instead of 38th.
+  // Suggested titles still enter the candidate pool.
+  suggestions: 0,
   genre: 0.2,
   studio: 0.15,
   nsfw: 0.0,
@@ -210,7 +214,7 @@ export const RECO_WEIGHT_PRESETS: WeightPreset[] = [
     // Explicit zeros are required: the metadata sources now default non-zero, so
     // a "pure crowd" preset must override them or it silently inherits them.
     weights: {
-      crowd: 1.4, anilistCrowd: 1.0, suggestions: 0.5,
+      crowd: 1.4, anilistCrowd: 1.0,
       genre: 0, studio: 0, anilistTags: 0, anilistStaff: 0, rating: 0,
       popularity: 0,
     },
