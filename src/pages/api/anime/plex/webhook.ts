@@ -1,12 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { buildCrosswalkIndexes } from '@/lib/store/registry';
 import { appendLog } from '@/lib/config/connectionLog';
 import { getPlexAnimeLibraries, getPlexMovieLibraries } from '@/lib/config/settings';
 import { plexLibraryRole } from '@/lib/domain/plexLibrary';
 import { scrobble } from '@/lib/user/scrobble';
-import { getLibraryOrdering, getShowIds, isPlexConfigured, parsePlexGuids } from '@/lib/providers/plex/client';
-import { getMappingIndex } from '@/lib/providers/plex/mapping';
-import { resolveEpisode, resolveMovie, schemeForOrdering, type MappingHit } from '@/lib/domain/animeMapping';
+import { getLibraryOrdering, getShowEpisodes, getShowIds, isPlexConfigured, parsePlexGuids } from '@/lib/providers/plex/client';
+import { resolveEpisodeToCanonical, resolveMovieToCanonical, type CanonicalResolution } from '@/lib/providers/plex/resolve';
+import { schemeForOrdering } from '@/lib/domain/animeMapping';
 
 /**
  * POST /api/anime/plex/webhook — Plex's webhook (Settings → Webhooks on the Plex
@@ -25,9 +24,9 @@ import { resolveEpisode, resolveMovie, schemeForOrdering, type MappingHit } from
  *
  * Resolution: the payload's `Guid` array is the EPISODE's, so the show's
  * tvdb/tmdb ids are asked of the Plex server (`plex/client.ts`), the library's
- * episode ordering picks which database the season number is in, and the
- * anime-lists mapping (`plex/mapping.ts` over `domain/animeMapping.ts`) turns
- * (show, season, episode) into one AniList/MAL entry and its own episode number.
+ * episode ordering picks which database the season number is in, the show's file
+ * list is the evidence for the doubtful cases, and `plex/resolve.ts` turns
+ * (show, season, episode) into one title and its own episode number.
  * Resolve-only against the registry — a title not in the local catalog is
  * logged, never minted.
  *
@@ -125,41 +124,46 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isPlexConfigured()) return fail('Plex URL / token not configured in /settings');
 
   try {
-    const { index } = await getMappingIndex();
-    let hit: MappingHit | null = null;
+    let found: CanonicalResolution;
     let detail: Record<string, unknown> = {};
 
     if (meta.type === 'episode') {
-      if (!meta.grandparentRatingKey || !Number.isInteger(meta.parentIndex) || !Number.isInteger(meta.index)) {
+      const { grandparentRatingKey: showKey, parentIndex: season, index: episode } = meta;
+      if (!showKey || season === undefined || episode === undefined || !Number.isInteger(season) || !Number.isInteger(episode)) {
         return fail('episode without a show key, season or episode number');
       }
-      const ids = await getShowIds(meta.grandparentRatingKey);
+      const ids = await getShowIds(showKey);
       const ordering = ids.showOrdering
         ?? (meta.librarySectionID !== undefined ? await getLibraryOrdering(String(meta.librarySectionID)) : undefined);
       const scheme = schemeForOrdering(ordering);
       detail = { tvdb: ids.tvdb, tmdb: ids.tmdb, ordering, scheme };
       if (!ids.tvdb && !ids.tmdb) return fail('Plex has no tvdb/tmdb id for this show (unmatched?)', detail);
-      hit = resolveEpisode(index, ids, meta.parentIndex as number, meta.index as number, scheme);
+      // Without the file list the season rule still answers; only the rules that need evidence refuse.
+      const library = await getShowEpisodes(showKey).catch((error: unknown) => {
+        console.warn(`[plex-webhook] ${label}: file list unavailable — ${error instanceof Error ? error.message : error}`);
+        return undefined;
+      });
+      found = await resolveEpisodeToCanonical({ ids, season, episode, scheme, library });
     } else {
       const tmdb = parsePlexGuids(meta.Guid).tmdb;
       detail = { tmdbMovie: tmdb };
-      if (tmdb) hit = resolveMovie(index, tmdb);
+      found = tmdb
+        ? await resolveMovieToCanonical(tmdb)
+        : { ok: false, code: 'notMapped', reason: 'Plex has no tmdb id for this film' };
       // A general film library: most films are not anime, and that is no failure.
-      if (!hit && role === 'movies') return res.status(200).json({ ignored: 'not anime', tmdbMovie: tmdb ?? null });
+      if (!found.ok && found.code === 'notMapped' && role === 'movies') {
+        return res.status(200).json({ ignored: 'not anime', tmdbMovie: tmdb ?? null });
+      }
     }
-    if (!hit) return fail('no anime-lists entry for this show / season / episode', detail);
-
-    const { byAnilist, byMal } = buildCrosswalkIndexes();
-    const canonicalId = (hit.anilist !== undefined ? byAnilist.get(hit.anilist) : undefined)
-      ?? (hit.mal !== undefined ? byMal.get(hit.mal) : undefined);
-    if (!canonicalId) return fail('mapped title is not in the local catalog', { ...detail, anilist: hit.anilist, mal: hit.mal });
+    if (!found.ok) return fail(found.reason, { ...detail, anilist: found.hit?.anilist, mal: found.hit?.mal });
+    const { canonicalId, episode, hit, rule } = found;
 
     const now = Date.now();
     const viewed = (meta.lastViewedAt ?? 0) * 1000;
     const at = new Date(viewed > 0 && viewed <= now + FUTURE_TOLERANCE_MS ? viewed : now).toISOString();
-    console.info(`[plex-webhook] ${label} → ${canonicalId} ep ${hit.episode} (${hit.scheme})`);
-    const result = await scrobble(canonicalId, { episode: hit.episode, at, source: 'plex' }, now);
-    return res.status(result.status).json({ ...result.body, canonicalId, episode: hit.episode, scheme: hit.scheme });
+    console.info(`[plex-webhook] ${label} → ${canonicalId} ep ${episode} (${hit.scheme}, ${rule})`);
+    const result = await scrobble(canonicalId, { episode, at, source: 'plex' }, now);
+    return res.status(result.status).json({ ...result.body, canonicalId, episode, scheme: hit.scheme, rule });
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'Unknown error');
   }

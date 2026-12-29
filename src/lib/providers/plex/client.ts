@@ -1,5 +1,5 @@
 /**
- * The two Plex API reads the webhook needs. A webhook payload names a show only
+ * The Plex API reads the webhook needs. A webhook payload names a show only
  * by an opaque `plex://show/…` guid and a library-local `ratingKey` — its
  * `Guid` array is the EPISODE's (live-verified 2026-12-05: Shiki ep 7 carried
  * tvdb 2522181, the show is 172941). So the show's tvdb/tmdb ids are asked of the
@@ -13,6 +13,7 @@
  * Server-only.
  */
 import { getPlexToken, getPlexUrl } from '@/lib/config/settings';
+import type { LibraryEpisode } from '@/lib/domain/episodeResolution';
 
 export interface PlexShowIds {
   tvdb?: number;
@@ -67,6 +68,29 @@ export async function getShowIds(ratingKey: string): Promise<PlexShowIds> {
   const ids: PlexShowIds = { ...parsePlexGuids(meta?.Guid), ...(meta?.showOrdering ? { showOrdering: meta.showOrdering } : {}) };
   if (ids.tvdb || ids.tmdb) showCache.set(ratingKey, ids);
   return ids;
+}
+
+/**
+ * Every episode file of a show — what tells an absolute number from a seasonal
+ * one, and a misread one from both (`domain/episodeResolution.ts`). Not cached:
+ * the file being watched may have been added a minute ago.
+ */
+export async function getShowEpisodes(ratingKey: string): Promise<LibraryEpisode[]> {
+  const data = await plexGet<{
+    MediaContainer?: {
+      Metadata?: Array<{ parentIndex?: number; index?: number; Guid?: { id?: string }[]; Media?: { Part?: { file?: string }[] }[] }>;
+    };
+  }>(`/library/metadata/${encodeURIComponent(ratingKey)}/allLeaves?includeGuids=1`);
+  return (data.MediaContainer?.Metadata ?? []).flatMap(e => {
+    if (!Number.isInteger(e.parentIndex) || !Number.isInteger(e.index)) return [];
+    const guids = parsePlexGuids(e.Guid);
+    return [{
+      season: e.parentIndex as number,
+      episode: e.index as number,
+      file: e.Media?.[0]?.Part?.[0]?.file,
+      matched: guids.tvdb !== undefined || guids.tmdb !== undefined,
+    }];
+  });
 }
 
 /** The library's `showOrdering` pref (`aired` = TVDB, `tmdbAiring` = TMDB…). */

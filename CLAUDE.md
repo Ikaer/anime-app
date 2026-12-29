@@ -1718,21 +1718,32 @@ in `plexAnimeLibraries` (default `Anime`) — `TV Shows` belongs to tv-show-app
   show's tvdb/tmdb ids (`/library/metadata/{grandparentRatingKey}?includeGuids=1`) and for the
   library's `showOrdering` — which needs `plexUrl` + `plexToken` (settings, env `PLEX_URL` /
   `PLEX_TOKEN`). The owner's Anime library is `tmdbAiring`.
-- **(show, season, episode) → one AniList entry** through Fribb's anime-lists, cached reduced in
-  `cache/anime_mapping.json` ([providers/plex/mapping.ts](src/lib/providers/plex/mapping.ts),
-  lazy, refreshed weekly, a failed refresh keeps the stale copy) over the pure
-  [domain/animeMapping.ts](src/lib/domain/animeMapping.ts). ⚠️ An entry is picked by season AND
-  the largest `episode_offset` below the episode, then renumbered (AoT S3E13 → Part 2 ep 1);
-  ⚠️ two entries at one offset (every season-0 special) is null, never a guess; ⚠️ the
-  library's scheme numbers the season, and the other database is tried ONLY when the first
-  knows nothing about the show. All three pinned in
-  [tests/domain/animeMapping.test.ts](tests/domain/animeMapping.test.ts). Resolve-only against
-  the registry (AniList id, then MAL).
+- **(show, season, episode) → one title** is [providers/plex/resolve.ts](src/lib/providers/plex/resolve.ts)
+  (`resolveEpisodeToCanonical`, `resolveMovieToCanonical`): the ONE resolver for any reporter that
+  speaks TVDB/TMDB, the webhook today, a player tomorrow. It asks Plex nothing (the caller brings the
+  show's ids and file list), writes nothing, and is resolve-only against the registry (AniList id,
+  then MAL). Dataset: Fribb's anime-lists, cached reduced in `cache/anime_mapping.json`
+  ([providers/plex/mapping.ts](src/lib/providers/plex/mapping.ts), lazy, refreshed weekly, a failed
+  refresh keeps the stale copy).
+- **The season rule comes first**, [domain/animeMapping.ts](src/lib/domain/animeMapping.ts). ⚠️ An
+  entry is picked by season AND the largest `episode_offset` below the episode, then renumbered (AoT
+  S3E13 → Part 2 ep 1); ⚠️ two entries at one offset (most season-0 specials) is null, never a
+  guess. Pinned in [tests/domain/animeMapping.test.ts](tests/domain/animeMapping.test.ts).
+- **What the season cannot say is [domain/episodeResolution.ts](src/lib/domain/episodeResolution.ts)**,
+  pinned in [tests/domain/episodeResolution.test.ts](tests/domain/episodeResolution.test.ts). Measured
+  2026-12-22 on the owner's viewed anime episodes: 1,893 → 3,589 of 3,616. ⚠️ Plex MISREADS numbers in
+  titles (« Naruto - 116 - 360 Degrees » is S1E360): refused when the file states another number.
+  Entries with no season at all (One Piece, Naruto, Fairy Tail) are numbered in ABSOLUTE episodes.
+  ⚠️ But the index is not always absolute (Fairy Tail S5 restarts at 1 where S2-4 do not), so past
+  season 1 the show's other files have to show it. A season past the last one the library's database
+  has is read in the other database (Bleach S17), ⚠️ never a hole below it. `SEASON_EXCEPTIONS` is the
+  last resort (Fairy Tail S5, Jormungand S2). ⚠️ Every doubt is a refusal, and without the file list
+  the new rules all refuse.
 - ⚠️ **Every non-success lands in the `scrobble` log channel** (unmatched show, no mapping,
   not in the catalog, Plex unreachable): Plex ignores the response, so a 422 logged nowhere
   is a viewing lost without a trace. `at` is Plex's `lastViewedAt`.
-- Known gaps: long-runners filed as one anidb entry (One Piece) do not resolve and are
-  logged; no `Account.id` filter, so a shared Plex server would scrobble every account.
+- Known gaps: files Plex numbers wrong (renaming or re-matching them in Plex fixes it), most
+  specials, shows absent from anime-lists; no `Account.id` filter, so a shared Plex server would scrobble every account.
 
 ### Browser extension — Crunchyroll and ADN, by their watch HISTORY
 
