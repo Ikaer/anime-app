@@ -12,13 +12,17 @@
  * an episode of a DROPPED title, and the owner says whether that was a resume
  * (`domain/resumePrompts.ts`) — nothing reached a provider until they answer.
  *
+ * A film is offered on its HOME release, not its cinema one; until then it sits
+ * folded in « Films en attente » (`domain/filmReleases.ts`).
+ *
  * Client-fetched: the page is small and every click changes it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useI18n, useT, type TranslationKey } from '@/lib/i18n';
-import type { QueueItem, RecentItem, SequelItem, UpcomingItem } from '@/lib/domain/watchQueue';
+import type { QueueItem, RecentItem, SequelItem, UpcomingItem, WaitingFilm } from '@/lib/domain/watchQueue';
+import type { HomeRelease } from '@/lib/domain/filmReleases';
 import type { ResumeQuestion } from '@/lib/domain/resumePrompts';
 
 type Face = { title?: string; picture?: string; mediaType?: string };
@@ -29,6 +33,7 @@ interface QueueResponse {
   upcoming: (UpcomingItem & Face)[];
   recentlyWatched: (RecentItem & Face)[];
   sequels: (SequelItem & Face & { afterTitle?: string })[];
+  waitingFilms: (WaitingFilm & Face)[];
   resume: (ResumeQuestion & Face)[];
   airingFetchedAt: number | null;
 }
@@ -56,7 +61,7 @@ export default function ToWatchPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const mark = async (item: { id: string; title?: string }, episode: number) => {
+  const mark = async (item: { id: string; title?: string; mediaType?: string }, episode: number) => {
     setBusy(item.id);
     setNotice(null);
     try {
@@ -65,7 +70,7 @@ export default function ToWatchPage() {
       });
       const json = await res.json().catch(() => ({}));
       setNotice(res.ok
-        ? t('toWatch.marked', { title: item.title ?? item.id, n: episode })
+        ? t(item.mediaType === 'movie' ? 'toWatch.filmMarked' : 'toWatch.marked', { title: item.title ?? item.id, n: episode })
         : (json.error ?? t('personalEdit.writeFailed')));
       await load();
     } finally {
@@ -114,6 +119,35 @@ export default function ToWatchPage() {
     return new Date(ms).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
   };
   const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+
+  /** A date at the precision it has: « 24 mars 2027 », « mars 2027 », « 2027 ». */
+  const fmtDate = (date: string) => new Date(date).toLocaleDateString(locale, {
+    timeZone: 'UTC', year: 'numeric',
+    ...(date.length >= 7 ? { month: 'long' } : {}),
+    ...(date.length >= 10 ? { day: 'numeric' } : {}),
+  });
+  const country = (code: string) => {
+    try { return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code; } catch { return code; }
+  };
+  const past = (date: string) => date.length >= 10 && Date.parse(date) <= loadedAt;
+
+  const filmLine = (film: NonNullable<QueueItem['film']>) => {
+    const { platforms, release } = film;
+    if (platforms?.length) return t('toWatch.filmOn', { platforms: platforms.slice(0, 3).join(', ') });
+    if (!release) return '';
+    return t(release.kind === 'digital' ? 'toWatch.filmDigital' : 'toWatch.filmPhysical', { country: country(release.country) });
+  };
+  const homeLine = (home: HomeRelease) =>
+    t(home.kind === 'digital' ? 'toWatch.waitingDigital' : 'toWatch.waitingPhysical', { country: country(home.country), when: fmtDate(home.date) });
+  const waitingLine = (f: WaitingFilm) => {
+    const parts = [
+      f.home ? homeLine(f.home) : '',
+      f.cinemaFr ? t(past(f.cinemaFr) ? 'toWatch.waitingCinemaFrPast' : 'toWatch.waitingCinemaFr', { when: fmtDate(f.cinemaFr) }) : '',
+    ].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+    if (!f.startDate) return t('toWatch.waitingUnknown');
+    return t(past(f.startDate) ? 'toWatch.waitingJapanPast' : 'toWatch.waitingJapan', { when: fmtDate(f.startDate) });
+  };
 
   const calendar = useMemo(() => {
     const out: { key: string; at: number; items: (UpcomingItem & Face)[] }[] = [];
@@ -200,17 +234,21 @@ export default function ToWatchPage() {
                   <Link className="wq-title" href={`/anime/${item.id}`}>{item.title ?? item.id}</Link>
                   <span className="wq-muted">
                     {item.premiere && <span className="wq-badge">{t('toWatch.premiere')}</span>}
-                    {t('toWatch.progress', { progress: item.progress, aired: item.aired ?? '?' })}
-                    {item.numEpisodes ? ` / ${item.numEpisodes}` : ''}
-                    {item.behind && item.behind > 1 ? ` · ${t('toWatch.behind', { n: item.behind })}` : ''}
+                    {item.film ? filmLine(item.film) : (
+                      <>
+                        {t('toWatch.progress', { progress: item.progress, aired: item.aired ?? '?' })}
+                        {item.numEpisodes ? ` / ${item.numEpisodes}` : ''}
+                        {item.behind && item.behind > 1 ? ` · ${t('toWatch.behind', { n: item.behind })}` : ''}
+                      </>
+                    )}
                   </span>
                   <span className="wq-muted">
-                    {item.lastAiredAt ? t('toWatch.lastAired', { when: fmtDay(item.lastAiredAt * 1000, true) }) : ''}
+                    {item.lastAiredAt ? t(item.film ? 'toWatch.filmSince' : 'toWatch.lastAired', { when: fmtDay(item.lastAiredAt * 1000, true) }) : ''}
                     {item.next ? ` · ${t('toWatch.nextAir', { n: item.next.episode, when: fmtDay(item.next.airingAt * 1000, true) })}` : ''}
                   </span>
                 </div>
                 <button className="wq-btn" disabled={busy === item.id} onClick={() => mark(item, item.progress + 1)}>
-                  {t('toWatch.markNext', { n: item.progress + 1 })}
+                  {item.film ? t('toWatch.filmSeen') : t('toWatch.markNext', { n: item.progress + 1 })}
                 </button>
               </div>
             ))}
@@ -230,11 +268,26 @@ export default function ToWatchPage() {
                       </span>
                     </div>
                     <button className="wq-btn secondary" disabled={busy === item.id} onClick={() => mark(item, 1)}>
-                      {t('toWatch.markNext', { n: 1 })}
+                      {item.mediaType === 'movie' ? t('toWatch.filmSeen') : t('toWatch.markNext', { n: 1 })}
                     </button>
                   </div>
                 ))}
               </>
+            )}
+            {data.waitingFilms.length > 0 && (
+              <details className="wq-waiting">
+                <summary>{t('toWatch.waiting')} <span className="wq-count">{data.waitingFilms.length}</span></summary>
+                <p className="wq-muted">{t('toWatch.waitingHint')}</p>
+                {data.waitingFilms.map(film => (
+                  <div key={film.id} className="wq-card small">
+                    {poster(film, film.id)}
+                    <div className="wq-body">
+                      <Link className="wq-title" href={`/anime/${film.id}`}>{film.title ?? film.id}</Link>
+                      <span className="wq-muted">{waitingLine(film)}</span>
+                    </div>
+                  </div>
+                ))}
+              </details>
             )}
             {data.unknown.length > 0 && (
               <>
@@ -321,6 +374,8 @@ export default function ToWatchPage() {
         .wq-page .wq-btn:hover:not(:disabled) { background: var(--accent-hover); }
         .wq-page .wq-btn:disabled { opacity: 0.5; cursor: default; }
         .wq-page .wq-btn.secondary { background: var(--bg-tertiary); color: var(--text-primary); }
+        .wq-page .wq-waiting { margin: 1rem 0; }
+        .wq-page .wq-waiting summary { font-size: 1.05rem; font-weight: 700; cursor: pointer; }
         .wq-page .wq-caught { margin-top: 1rem; }
         .wq-page .wq-resume { margin-bottom: 1.5rem; }
         .wq-page .wq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }

@@ -56,6 +56,8 @@ export interface AppSettings {
    * the general `Movies` library, which tv-show-app also reads.
    */
   plexMovieLibraries?: string;
+  /** TMDB v4 read token — when a film can be watched at home (`providers/tmdb/films.ts`). Secret. */
+  tmdbToken?: string;
   // ── Non-secret preferences: enum toggles, NOT secrets and
   //    with NO env backing, so they're kept out of SETTINGS_ENV_MAP/SECRET_FIELDS
   //    (echoed plainly, never redacted) and persisted via PREFERENCE_FIELDS. ──
@@ -104,7 +106,8 @@ export type EnvBackedField =
   | 'plexUrl'
   | 'plexToken'
   | 'plexAnimeLibraries'
-  | 'plexMovieLibraries';
+  | 'plexMovieLibraries'
+  | 'tmdbToken';
 
 export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   malClientId: 'MAL_CLIENT_ID',
@@ -118,6 +121,7 @@ export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
   plexToken: 'PLEX_TOKEN',
   plexAnimeLibraries: 'PLEX_ANIME_LIBRARIES',
   plexMovieLibraries: 'PLEX_MOVIE_LIBRARIES',
+  tmdbToken: 'TMDB_TOKEN',
 };
 
 /**
@@ -125,7 +129,7 @@ export const SETTINGS_ENV_MAP: Record<EnvBackedField, string> = {
  * and never returns their value; client ids / redirect uris / app-name are
  * public-by-design (client ids ship in OAuth redirect URLs).
  */
-export const SECRET_FIELDS: ReadonlyArray<EnvBackedField> = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken'];
+export const SECRET_FIELDS: ReadonlyArray<EnvBackedField> = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken', 'tmdbToken'];
 
 export const SETTINGS_FIELDS = Object.keys(SETTINGS_ENV_MAP) as EnvBackedField[];
 
@@ -280,6 +284,10 @@ export function getPlexUrl(): string | undefined {
 
 export function getPlexToken(): string | undefined {
   return resolveSetting('plexToken');
+}
+
+export function getTmdbToken(): string | undefined {
+  return resolveSetting('tmdbToken');
 }
 
 /** Plex library titles whose plays are anime, lower-cased. Defaults to `anime`. */

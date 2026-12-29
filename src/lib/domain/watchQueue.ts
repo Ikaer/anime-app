@@ -7,11 +7,16 @@
  * Scope is the owner's list, never the catalog: `watching` is the queue,
  * `plan_to_watch` enters it only on a PREMIERE (a backlog title from 2019 is not
  * news), `on_hold` only shows in the calendar.
+ *
+ * ⚠️ A FILM follows none of the schedule rules: its "episode 1" is a Japanese
+ * cinema showing. It enters on its home release (`domain/filmReleases.ts`), sits
+ * in `waitingFilms` until then, and never appears in the calendar.
  */
 import type { AnimeRecord } from '@/models/anime';
 import { getEffectiveProgress, getEffectiveStatus, getLastWatchedAt } from './animeUtils';
 import { airedState, type AiringEpisode, type AiringStore } from './airing';
 import { lastWatchEvent, type WatchLog } from './watchLog';
+import { filmState, isOldFilm, nextHomeRelease, type FilmReleaseStore, type HomeRelease } from './filmReleases';
 import { resolveRelations, type RelationIndex } from './relations';
 
 /** A plan-to-watch title whose episode 1 aired this recently is a premiere. */
@@ -42,6 +47,19 @@ export interface QueueItem {
   lastWatchedAt?: string;
   /** A `plan_to_watch` title that just started airing. */
   premiere?: boolean;
+  /** Set on a film: how it became watchable at home. */
+  film?: { platforms?: string[]; release?: HomeRelease };
+}
+
+/** A plan-to-watch film that cannot be watched at home yet. */
+export interface WaitingFilm {
+  id: string;
+  /** The next announced digital / physical release. */
+  home?: HomeRelease;
+  /** French cinema date, `YYYY-MM-DD`, past or future. */
+  cinemaFr?: string;
+  /** The catalog's own date (Japan), at whatever precision it has. */
+  startDate?: string;
 }
 
 export interface UpcomingItem {
@@ -92,7 +110,11 @@ export interface WatchQueue {
   recentlyWatched: RecentItem[];
   /** Empty unless the caller passed a relation index. */
   sequels: SequelItem[];
+  /** Soonest known home release first, then French cinema, then Japan. */
+  waitingFilms: WaitingFilm[];
 }
+
+const isFilm = (anime: AnimeRecord) => anime.catalog.mediaType === 'movie';
 
 /**
  * The last viewing of a title: the episode log's when there is one, SIMKL's
@@ -114,15 +136,60 @@ const byNewer = (a?: number | string, b?: number | string) => {
   return tb - ta;
 };
 
+/**
+ * The direct sequels of a recently completed title that nobody has started.
+ * ⚠️ SEQUEL only — a side story or a recap is not "the next season" — and a
+ * sequel already watching, dropped or completed is the owner's decision already.
+ */
+function unstartedSequels(
+  anime: AnimeRecord,
+  viewing: RecentItem | undefined,
+  log: WatchLog,
+  now: number,
+  relations: RelationIndex
+): AnimeRecord[] {
+  if (getEffectiveStatus(anime) !== 'completed' || !viewing) return [];
+  if (now - Date.parse(viewing.at) > SEQUEL_DAYS * 86400000) return [];
+  return resolveRelations(anime, relations)
+    .filter(rel => rel.relationType === 'sequel')
+    .map(rel => rel.record)
+    .filter(next => {
+      const status = getEffectiveStatus(next);
+      if (next.hidden || NOT_A_SEQUEL.has(next.catalog.mediaType ?? '')) return false;
+      if (status && status !== 'plan_to_watch') return false;
+      return (getEffectiveProgress(next) ?? 0) === 0 && (log[next.id]?.length ?? 0) === 0;
+    });
+}
+
+/** The films whose home release this queue depends on — what TMDB is asked about. */
+export function filmsToCheck(
+  records: readonly AnimeRecord[],
+  log: WatchLog,
+  now: number,
+  relations: RelationIndex
+): AnimeRecord[] {
+  const films = new Map<string, AnimeRecord>();
+  const add = (a: AnimeRecord) => {
+    if (isFilm(a) && !isOldFilm(a.catalog.startDate, now)) films.set(a.id, a);
+  };
+  for (const anime of records) {
+    if (anime.hidden) continue;
+    if (getEffectiveStatus(anime) === 'plan_to_watch') add(anime);
+    unstartedSequels(anime, lastViewing(anime, log), log, now, relations).forEach(add);
+  }
+  return [...films.values()];
+}
+
 export function buildWatchQueue(
   records: readonly AnimeRecord[],
   airing: AiringStore,
   log: WatchLog,
   now = Date.now(),
-  relations?: RelationIndex
+  relations?: RelationIndex,
+  films: FilmReleaseStore = {}
 ): WatchQueue {
   const nowSec = Math.floor(now / 1000);
-  const queue: WatchQueue = { toWatch: [], unknown: [], caughtUp: [], upcoming: [], recentlyWatched: [], sequels: [] };
+  const queue: WatchQueue = { toWatch: [], unknown: [], caughtUp: [], upcoming: [], recentlyWatched: [], sequels: [], waitingFilms: [] };
   const sequels = new Map<string, SequelItem>();
 
   for (const anime of records) {
@@ -131,22 +198,16 @@ export function buildWatchQueue(
     const viewing = lastViewing(anime, log);
     if (viewing) queue.recentlyWatched.push(viewing);
 
-    if (relations && status === 'completed' && viewing && now - Date.parse(viewing.at) <= SEQUEL_DAYS * 86400000) {
-      // ⚠️ SEQUEL only — a side story or a recap is not "the next season" —
-      // and only one nobody has started: a sequel already watching, dropped or
-      // completed is the owner's decision already.
-      for (const rel of resolveRelations(anime, relations)) {
-        if (rel.relationType !== 'sequel') continue;
-        const next = rel.record;
-        const nextStatus = getEffectiveStatus(next);
-        if (next.hidden || NOT_A_SEQUEL.has(next.catalog.mediaType ?? '')) continue;
-        if (nextStatus && nextStatus !== 'plan_to_watch') continue;
-        if ((getEffectiveProgress(next) ?? 0) > 0 || (log[next.id]?.length ?? 0) > 0) continue;
+    if (relations && viewing) {
+      for (const next of unstartedSequels(anime, viewing, log, now, relations)) {
         const aired = airedState(next.catalog, airing[next.id]?.episodes, nowSec).aired;
-        // ⚠️ Out, not merely announced: an unaired sequel belongs to the calendar.
+        // ⚠️ Out, not merely announced: an unaired sequel belongs to the calendar,
+        // and a film still only in cinemas is not out.
         if (aired === 0) continue;
+        if (isFilm(next) && !filmState(next.catalog.startDate, films[next.id], now).atHome) continue;
         const prior = sequels.get(next.id);
         if (prior && Date.parse(prior.afterAt) >= Date.parse(viewing.at)) continue;
+        const nextStatus = getEffectiveStatus(next);
         sequels.set(next.id, {
           id: next.id,
           ...(nextStatus ? { status: nextStatus } : {}),
@@ -162,7 +223,7 @@ export function buildWatchQueue(
     const episodes = airing[anime.id]?.episodes;
     const state = airedState(anime.catalog, episodes, nowSec);
 
-    if (state.next && state.next.airingAt - nowSec <= UPCOMING_DAYS * 86400) {
+    if (!isFilm(anime) && state.next && state.next.airingAt - nowSec <= UPCOMING_DAYS * 86400) {
       queue.upcoming.push({ id: anime.id, status, episode: state.next.episode, airingAt: state.next.airingAt });
     }
 
@@ -188,6 +249,27 @@ export function buildWatchQueue(
       if (item.behind === null) queue.unknown.push(item);
       else if (item.behind > 0) queue.toWatch.push(item);
       else queue.caughtUp.push(item);
+    } else if (status === 'plan_to_watch' && progress === 0 && isFilm(anime)) {
+      const entry = films[anime.id];
+      const { atHome, since, release } = filmState(anime.catalog.startDate, entry, now);
+      if (!atHome) {
+        const home = nextHomeRelease(entry, now);
+        queue.waitingFilms.push({
+          id: anime.id,
+          ...(home ? { home } : {}),
+          ...(entry?.cinemaFr ? { cinemaFr: entry.cinemaFr } : {}),
+          ...(anime.catalog.startDate ? { startDate: anime.catalog.startDate } : {}),
+        });
+      } else if (since !== undefined && now - since <= PREMIERE_DAYS * 86400000) {
+        queue.toWatch.push({
+          ...item,
+          aired: 1,
+          behind: 1,
+          lastAiredAt: Math.floor(since / 1000),
+          premiere: true,
+          film: { ...(entry?.platforms ? { platforms: entry.platforms } : {}), ...(release ? { release } : {}) },
+        });
+      }
     } else if (status === 'plan_to_watch' && progress === 0) {
       // ⚠️ A premiere is decided off the SCHEDULE's episode 1, never off the
       // catalog's start date: MAL's `startDate` is month-precise on much of the
@@ -203,6 +285,9 @@ export function buildWatchQueue(
   // A plan-to-watch sequel that is premiering is already in `toWatch`.
   const inQueue = new Set(queue.toWatch.map(i => i.id));
   queue.sequels = [...sequels.values()].filter(i => !inQueue.has(i.id)).sort((a, b) => byNewer(a.afterAt, b.afterAt));
+  // A bare year sorts after the dated ones of that year; nothing known goes last.
+  const waitKey = (f: WaitingFilm) => (f.home ? `0${f.home.date}` : f.cinemaFr ? `1${f.cinemaFr}` : `2${(f.startDate ?? '').padEnd(10, '~')}`);
+  queue.waitingFilms.sort((a, b) => (waitKey(a) < waitKey(b) ? -1 : 1));
   queue.toWatch.sort((a, b) => byNewer(a.lastAiredAt, b.lastAiredAt) || byNewer(a.lastWatchedAt, b.lastWatchedAt));
   queue.unknown.sort((a, b) => byNewer(a.lastWatchedAt, b.lastWatchedAt));
   queue.caughtUp.sort((a, b) => byNewer(a.lastWatchedAt, b.lastWatchedAt));

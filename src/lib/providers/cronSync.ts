@@ -51,6 +51,7 @@ import { captureAffinityMarks } from '@/lib/reco/markHistoryStore';
 import { getPersonFavorites } from '@/lib/reco/personFavorites';
 import { topUpSeiyuuFilmography } from '@/lib/providers/anilist/seiyuu';
 import { refreshAiringSchedules } from '@/lib/providers/anilist/airing';
+import { refreshFilmReleases } from '@/lib/providers/tmdb/films';
 import { completeWatchedTitles } from '@/lib/user/completeWatched';
 import { appendLog } from '@/lib/config/connectionLog';
 import { recordCronRun } from '@/lib/providers/cronHealth';
@@ -76,6 +77,7 @@ export type CronStepName =
   | 'anilistDiscovery'
   | 'anilistHistorical'
   | 'anilistAiring'
+  | 'filmReleases'
   | 'completeWatched'
   | 'anilistCatalog'
   | 'anilistCatalogFields'
@@ -380,6 +382,16 @@ async function syncAnilistAiring(): Promise<CronStepOutcome> {
   };
 }
 
+/** When the planned films can be watched at home (`providers/tmdb/films.ts`). A dozen requests. */
+async function syncFilmReleases(): Promise<CronStepOutcome> {
+  const { ok, skipped, error, ...detail } = await refreshFilmReleases();
+  if (skipped) {
+    return { ok: true, skipped: true, reason: skipped === 'noToken' ? 'No TMDB token' : 'A film refresh is already running' };
+  }
+  if (!ok) appendLog('cron-sync', 'error', 'Cron sync TMDB film releases failed', { error, ...detail });
+  return { ok, ...(error ? { reason: error } : {}), detail };
+}
+
 /**
  * AniList's **catalog** role — tags / staff / banner / relations. Deliberately
  * ungated: this role's auth kind is `anonymous`, so it runs on an install with
@@ -570,6 +582,7 @@ export async function runCronSync(trigger: CronTrigger): Promise<CronSyncResult>
     // After the personal pulls (its scope is the effective status) and the
     // discovery crawl (which lands the AniList ids it queries by).
     steps.anilistAiring = await step('anilist-airing', syncAnilistAiring);
+    steps.filmReleases = await step('film-releases', syncFilmReleases);
     // After the airing refresh (it reads the schedule) and the personal pulls (it
     // judges tonight's statuses); before the reco refresh, whose seeds are
     // `completed` titles. MAL's big-sync is usually still running, with a status it

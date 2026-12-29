@@ -8,7 +8,7 @@
  * `user/watch_log.json`; this route only projects titles and posters.
  *
  * Network-free: it reads whatever the last airing refresh stored (the cron, or
- * `POST /api/anime/anilist/airing-refresh`). `airingFetchedAt` says how old that is.
+ * `POST /api/anime/anilist/airing-refresh`), and TMDB's home releases for films. `airingFetchedAt` says how old that is.
  *
  * Also the contract a second app (a TV-series tracker composing one daily page)
  * would read, which is why every item carries its own title and poster rather
@@ -20,6 +20,7 @@ import { getEffectiveProgress, getEffectiveStatus, getPrimaryTitle, posterUrl } 
 import { getTitleLanguage } from '@/lib/config/settings';
 import { buildWatchQueue } from '@/lib/domain/watchQueue';
 import { getAiringStore } from '@/lib/providers/anilist/airing';
+import { getFilmReleases } from '@/lib/providers/tmdb/films';
 import { getWatchLog } from '@/lib/user/watchLog';
 import { buildRelationIndex } from '@/lib/domain/relations';
 import { resumeQuestions } from '@/lib/domain/resumePrompts';
@@ -34,7 +35,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     const records = getAnimeForDisplay();
     const airing = getAiringStore();
-    const queue = buildWatchQueue(records, airing, getWatchLog(), Date.now(), buildRelationIndex(records));
+    const queue = buildWatchQueue(records, airing, getWatchLog(), Date.now(), buildRelationIndex(records), getFilmReleases());
 
     const titleLang = getTitleLanguage();
     const byId = new Map<string, AnimeRecord>(records.map(r => [r.id, r]));
@@ -60,6 +61,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       upcoming: withFace(queue.upcoming),
       recentlyWatched: withFace(queue.recentlyWatched),
       sequels: withFace(queue.sequels).map(s => ({ ...s, afterTitle: face(s.afterId).title })),
+      waitingFilms: withFace(queue.waitingFilms),
       resume: withFace(resume),
       airingFetchedAt: fetchedAts.length ? Math.max(...fetchedAts) : null,
     });

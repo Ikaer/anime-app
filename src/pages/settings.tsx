@@ -39,7 +39,8 @@ type FieldName =
   | 'plexUrl'
   | 'plexToken'
   | 'plexAnimeLibraries'
-  | 'plexMovieLibraries';
+  | 'plexMovieLibraries'
+  | 'tmdbToken';
 
 type BootField = 'dataPath' | 'logsPath';
 
@@ -112,9 +113,10 @@ const GROUPS: { titleKey: TranslationKey; fields: FieldName[] }[] = [
   },
   { titleKey: 'settings.group.cron', fields: ['cronSecret'] },
   { titleKey: 'settings.group.plex', fields: ['plexUrl', 'plexToken', 'plexAnimeLibraries', 'plexMovieLibraries'] },
+  { titleKey: 'settings.group.tmdb', fields: ['tmdbToken'] },
 ];
 
-const SECRET_FIELDS: FieldName[] = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken'];
+const SECRET_FIELDS: FieldName[] = ['simklClientSecret', 'anilistClientSecret', 'cronSecret', 'plexToken', 'tmdbToken'];
 const ALL_FIELDS = GROUPS.flatMap(g => g.fields);
 
 /** Left-nav panels, in order. `accounts` holds all four credential groups. */
