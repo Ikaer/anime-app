@@ -83,6 +83,7 @@ const WRITE_MODULES = [
   '@/lib/reco/recoCreditStore',
   '@/lib/providers/anilist/airing',
   '@/lib/providers/tmdb/films',
+  '@/lib/providers/tmdb/filmIds',
   '@/lib/user/scrobble',
   '@/lib/user/completeWatched',
   '@/lib/user/streamMappings',

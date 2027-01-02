@@ -1704,12 +1704,19 @@ in `plexAnimeLibraries` (default `Anime`) — `TV Shows` belongs to tv-show-app
   film there answers `200 { ignored: 'not anime' }` and is NOT logged: it is the normal case, and
   logging it as a failure would bury the `scrobble` channel under every Marvel film. An episode
   from a film library is never taken.
+- ⚠️ **anime-lists files many franchise films as specials of their show, with no TMDB movie id**
+  (Patlabor, 2027-01-02: viewing dropped as « not anime », logged nowhere). So a film falls back on
+  its IMDb id (`filmImdb`, `type: MOVIE` rows only; ⚠️ an id on several films is null, never a
+  guess), Plex's or TMDB's ([providers/tmdb/filmIds.ts](src/lib/providers/tmdb/filmIds.ts), cached in
+  `cache/tmdb_film_ids.json`), here and in `by-tmdb-movie`. A JAPANESE ANIMATED film that still does
+  not resolve is logged as an error; without `tmdbToken` it stays silent. Bump `MAPPING_VERSION`
+  when `reduceFribbRow` keeps a new field.
 - **Ownership rule with tv-show-app (owner's decision, 2026-12-06):** both apps log the VIEWING of
   an anime film (a fact; the duplicate is harmless), but its score and status are owned HERE.
   tv-show-app reads them through `GET /api/anime/by-tmdb-movie?ids=…`
   ([by-tmdb-movie.ts](src/pages/api/anime/by-tmdb-movie.ts)): `{ known: { [tmdbMovieId]: { id,
   title, score, status, ratingIntent, path } } }`, an absent id = not an anime this app has,
-  same anime-lists resolution as the webhook, open CORS. ⚠️ TMDB MOVIE ids only — a tmdb tv id is
+  same anime-lists resolution as the webhook (IMDb fallback included, waiting 2 s at most for TMDB), open CORS. ⚠️ TMDB MOVIE ids only — a tmdb tv id is
   another id space and may collide.
 
 - ⚠️ **The payload's `Guid` array is the EPISODE's**, and the show appears only as an opaque

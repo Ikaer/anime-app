@@ -37,6 +37,12 @@ export interface MappingEntry {
   tmdbOffset?: number;
   /** TMDB movie ids — a film in an anime library. */
   tmdbMovies?: number[];
+  /**
+   * IMDb ids, kept on FILMS only (`type: MOVIE`). anime-lists often files a
+   * franchise film as a special of its show, with no TMDB movie id at all
+   * (the three Patlabor films), and IMDb is then the only id naming the film.
+   */
+  filmImdb?: string[];
 }
 
 export interface MappingHit {
@@ -54,6 +60,8 @@ export function reduceFribbRow(row: Record<string, unknown>): MappingEntry | nul
   const offset = (row.episode_offset ?? {}) as Record<string, unknown>;
   const tmdb = row.themoviedb_id;
   const tmdbObj = (tmdb && typeof tmdb === 'object' ? tmdb : {}) as Record<string, unknown>;
+  const imdb = row.type === 'MOVIE' && Array.isArray(row.imdb_id)
+    ? row.imdb_id.filter((v): v is string => typeof v === 'string' && v.startsWith('tt')) : [];
   const entry: MappingEntry = {
     anilist: num(row.anilist_id),
     mal: num(row.mal_id),
@@ -64,9 +72,10 @@ export function reduceFribbRow(row: Record<string, unknown>): MappingEntry | nul
     tmdbSeason: num(season.tmdb),
     tmdbOffset: num(offset.tmdb),
     tmdbMovies: Array.isArray(tmdbObj.movie) ? (tmdbObj.movie as unknown[]).map(num).filter((n): n is number => n !== undefined) : undefined,
+    filmImdb: imdb.length ? imdb : undefined,
   };
   if (!entry.anilist && !entry.mal) return null;
-  if (!entry.tvdb && !entry.tmdbTv && !entry.tmdbMovies?.length) return null;
+  if (!entry.tvdb && !entry.tmdbTv && !entry.tmdbMovies?.length && !entry.filmImdb) return null;
   for (const k of Object.keys(entry) as (keyof MappingEntry)[]) if (entry[k] === undefined) delete entry[k];
   if (entry.tmdbMovies && !entry.tmdbMovies.length) delete entry.tmdbMovies;
   return entry;
@@ -77,10 +86,12 @@ export interface MappingIndex {
   tvdb: Map<number, MappingEntry[]>;
   tmdbTv: Map<number, MappingEntry[]>;
   tmdbMovie: Map<number, MappingEntry>;
+  /** ⚠️ `null` = several films carry this id (a series' own id copied onto them): no answer. */
+  filmImdb: Map<string, MappingEntry | null>;
 }
 
 export function buildMappingIndex(entries: readonly MappingEntry[]): MappingIndex {
-  const index: MappingIndex = { tvdb: new Map(), tmdbTv: new Map(), tmdbMovie: new Map() };
+  const index: MappingIndex = { tvdb: new Map(), tmdbTv: new Map(), tmdbMovie: new Map(), filmImdb: new Map() };
   const push = (map: Map<number, MappingEntry[]>, key: number | undefined, e: MappingEntry) => {
     if (key === undefined) return;
     const list = map.get(key) ?? [];
@@ -91,6 +102,7 @@ export function buildMappingIndex(entries: readonly MappingEntry[]): MappingInde
     push(index.tvdb, e.tvdb, e);
     push(index.tmdbTv, e.tmdbTv, e);
     for (const m of e.tmdbMovies ?? []) if (!index.tmdbMovie.has(m)) index.tmdbMovie.set(m, e);
+    for (const i of e.filmImdb ?? []) index.filmImdb.set(i, index.filmImdb.has(i) ? null : e);
   }
   return index;
 }
@@ -144,9 +156,10 @@ export function resolveEpisode(
   return null;
 }
 
-/** A film: TMDB movie id → its entry, as episode 1. */
-export function resolveMovie(index: MappingIndex, tmdbMovie: number): MappingHit | null {
-  const e = index.tmdbMovie.get(tmdbMovie);
+/** A film: TMDB movie id, else IMDb id → its entry, as episode 1. */
+export function resolveMovie(index: MappingIndex, ids: { tmdb?: number; imdb?: string }): MappingHit | null {
+  const e = (ids.tmdb !== undefined ? index.tmdbMovie.get(ids.tmdb) : undefined)
+    ?? (ids.imdb !== undefined ? index.filmImdb.get(ids.imdb) : undefined);
   return e ? { anilist: e.anilist, mal: e.mal, episode: 1, scheme: 'tmdb' } : null;
 }
 

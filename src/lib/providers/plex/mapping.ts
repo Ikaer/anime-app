@@ -17,7 +17,11 @@ const MAPPING_FILE = dataFile('cache/anime_mapping.json');
 const SOURCE_URL = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json';
 const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 
+/** Bump when `reduceFribbRow` keeps a new field: an older copy is refetched at once. */
+const MAPPING_VERSION = 2;
+
 interface MappingFile {
+  v?: number;
   fetchedAt: number;
   entries: MappingEntry[];
 }
@@ -35,7 +39,7 @@ async function download(): Promise<MappingFile> {
   const rows = (await res.json()) as Record<string, unknown>[];
   if (!Array.isArray(rows) || rows.length < 1000) throw new Error('anime-lists: unexpected payload');
   const entries = rows.map(reduceFribbRow).filter((e): e is MappingEntry => e !== null);
-  const file = { fetchedAt: Date.now(), entries };
+  const file: MappingFile = { v: MAPPING_VERSION, fetchedAt: Date.now(), entries };
   writeJsonFile(MAPPING_FILE, file);
   return file;
 }
@@ -45,7 +49,7 @@ let inflight: Promise<MappingFile> | undefined;
 /** The index, fetching or refreshing the dataset when needed. */
 export async function getMappingIndex(): Promise<{ index: MappingIndex; fetchedAt: number; refreshError?: string }> {
   const stored = readJsonFile<MappingFile | null>(MAPPING_FILE, null);
-  if (stored && Date.now() - stored.fetchedAt < MAX_AGE_MS) return { index: indexOf(stored), fetchedAt: stored.fetchedAt };
+  if (stored && stored.v === MAPPING_VERSION && Date.now() - stored.fetchedAt < MAX_AGE_MS) return { index: indexOf(stored), fetchedAt: stored.fetchedAt };
   try {
     inflight ??= download().finally(() => { inflight = undefined; });
     const file = await inflight;

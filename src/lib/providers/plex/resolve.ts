@@ -33,8 +33,8 @@ export async function resolveEpisodeToCanonical(query: EpisodeQuery): Promise<Ca
   return found.hit ? toCanonical(found.hit, found.rule) : { ok: false, code: 'notMapped', reason: found.reason };
 }
 
-export async function resolveMovieToCanonical(tmdbMovie: number): Promise<CanonicalResolution> {
+export async function resolveMovieToCanonical(ids: { tmdb?: number; imdb?: string }): Promise<CanonicalResolution> {
   const { index } = await getMappingIndex();
-  const hit = resolveMovie(index, tmdbMovie);
+  const hit = resolveMovie(index, ids);
   return hit ? toCanonical(hit, 'movie') : { ok: false, code: 'notMapped', reason: 'no anime-lists entry for this film' };
 }

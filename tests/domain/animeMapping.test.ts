@@ -17,6 +17,12 @@ const rows = [
   // A show the two databases number differently: tvdb season 2 is tmdb season 1 at offset 24.
   { anilist_id: 500, tvdb_id: 900, themoviedb_id: { tv: 800 }, season: { tvdb: 2, tmdb: 1 }, episode_offset: { tmdb: 24 } },
   { anilist_id: 600, type: 'MOVIE', themoviedb_id: { movie: [4242] } },
+  // Patlabor, as Fribb files it: a film with no TMDB movie id, only the show's.
+  { anilist_id: 1095, mal_id: 1095, type: 'MOVIE', tvdb_id: 80789, themoviedb_id: { tv: 21738 }, season: { tvdb: 0, tmdb: 0 }, imdb_id: ['tt0100339'] },
+  // One IMDb id on two films, and one on a series.
+  { anilist_id: 701, type: 'MOVIE', imdb_id: ['tt0000700'] },
+  { anilist_id: 702, type: 'MOVIE', imdb_id: ['tt0000700'] },
+  { anilist_id: 324, type: 'TV', tvdb_id: 393352, imdb_id: ['tt0160423'] },
 ];
 const index = buildMappingIndex(rows.map(reduceFribbRow).filter(e => e !== null));
 
@@ -37,8 +43,16 @@ test('the preferred scheme numbers the season; the other is tried only for an un
   assert.equal(resolveEpisode(index, { tvdb: 900, tmdb: 1 }, 2, 3, 'tmdb')?.anilist, 500);
 });
 
+test('a film without a TMDB movie id resolves by IMDb, never by a shared or a series id', () => {
+  assert.equal(resolveMovie(index, { tmdb: 14571 }), null);
+  assert.equal(resolveMovie(index, { tmdb: 14571, imdb: 'tt0100339' })?.anilist, 1095);
+  assert.equal(resolveMovie(index, { tmdb: 4242, imdb: 'tt0100339' })?.anilist, 600); // TMDB's answer wins
+  assert.equal(resolveMovie(index, { imdb: 'tt0000700' }), null);
+  assert.equal(resolveMovie(index, { imdb: 'tt0160423' }), null);
+});
+
 test('films resolve off the TMDB movie id; orderings map to schemes', () => {
-  assert.deepEqual(resolveMovie(index, 4242), { anilist: 600, mal: undefined, episode: 1, scheme: 'tmdb' });
+  assert.deepEqual(resolveMovie(index, { tmdb: 4242 }), { anilist: 600, mal: undefined, episode: 1, scheme: 'tmdb' });
   assert.equal(schemeForOrdering('tmdbAiring'), 'tmdb');
   assert.equal(schemeForOrdering('aired'), 'tvdb');
   assert.equal(schemeForOrdering(undefined), 'tvdb');

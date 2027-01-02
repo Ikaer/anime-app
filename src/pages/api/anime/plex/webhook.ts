@@ -5,6 +5,7 @@ import { plexLibraryRole } from '@/lib/domain/plexLibrary';
 import { scrobble } from '@/lib/user/scrobble';
 import { getLibraryOrdering, getShowEpisodes, getShowIds, isPlexConfigured, parsePlexGuids } from '@/lib/providers/plex/client';
 import { resolveEpisodeToCanonical, resolveMovieToCanonical, type CanonicalResolution } from '@/lib/providers/plex/resolve';
+import { lookupTmdbFilms } from '@/lib/providers/tmdb/filmIds';
 import { schemeForOrdering } from '@/lib/domain/animeMapping';
 
 /**
@@ -33,6 +34,11 @@ import { schemeForOrdering } from '@/lib/domain/animeMapping';
  * ⚠️ **Every outcome that is not a success lands in the `scrobble` log channel**:
  * Plex ignores the response, so an unresolved show answered with a 4xx and
  * logged nowhere would be a viewing lost without a trace.
+ *
+ * The one exception is a film of a GENERAL film library that is not an anime:
+ * ignored unlogged, being the normal case. ⚠️ But a Japanese animated film that
+ * does not resolve IS logged (TMDB says which it is) — Patlabor was lost exactly
+ * there, with nothing anywhere to say so.
  *
  * Unauthenticated like every route here, on the same LAN boundary. Plex sends
  * plays of every account on the server; a shared server would want an
@@ -145,13 +151,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       });
       found = await resolveEpisodeToCanonical({ ids, season, episode, scheme, library });
     } else {
-      const tmdb = parsePlexGuids(meta.Guid).tmdb;
-      detail = { tmdbMovie: tmdb };
-      found = tmdb
-        ? await resolveMovieToCanonical(tmdb)
-        : { ok: false, code: 'notMapped', reason: 'Plex has no tmdb id for this film' };
+      const { tmdb, imdb } = parsePlexGuids(meta.Guid);
+      detail = { tmdbMovie: tmdb, imdb };
+      found = tmdb || imdb
+        ? await resolveMovieToCanonical({ tmdb, imdb })
+        : { ok: false, code: 'notMapped', reason: 'Plex has no tmdb / imdb id for this film' };
+      let japaneseAnimation = false;
+      if (!found.ok && found.code === 'notMapped' && tmdb) {
+        const film = (await lookupTmdbFilms([tmdb])).get(tmdb);
+        japaneseAnimation = film?.japaneseAnimation ?? false;
+        if (film?.imdb && film.imdb !== imdb) found = await resolveMovieToCanonical({ imdb: film.imdb });
+      }
       // A general film library: most films are not anime, and that is no failure.
-      if (!found.ok && found.code === 'notMapped' && role === 'movies') {
+      if (!found.ok && found.code === 'notMapped' && role === 'movies' && !japaneseAnimation) {
         return res.status(200).json({ ignored: 'not anime', tmdbMovie: tmdb ?? null });
       }
     }
